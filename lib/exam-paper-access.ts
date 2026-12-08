@@ -46,3 +46,52 @@ export function filesOfPaper(paper: Pick<Paper, "files">, submissions: Submissio
 export function studentMayOpen(paper: Pick<Paper, "status" | "files">, fileId: string) {
   return paper.status === "ready" && paper.files.some((f) => f.file.id === fileId && f.role !== "scheme");
 }
+
+/**
+ * Exact structural file-id checks on papers, submissions and drafts. Never use
+ * substring search on serialized payloads (`payload::text LIKE`), because an
+ * answer's text field can contain any UUID and would grant access to another
+ * user's or paper's private file.
+ */
+export function paperHasFile(paper: Pick<Paper, "files">, fileId: string): boolean {
+  return paper.files.some((f) => f.file.id === fileId);
+}
+
+export function submissionHasFile(
+  submission: Pick<Submission, "answers" | "wholePaperFiles">,
+  fileId: string,
+): boolean {
+  return (
+    submission.answers.some((a) => a.file?.id === fileId) ||
+    (submission.wholePaperFiles ?? []).some((f) => f.id === fileId)
+  );
+}
+
+export function draftHasFile(
+  draft: {
+    answers?: Record<string, { file?: { id?: string } | null }>;
+    wholePaperFiles?: Array<{ id?: string }>;
+  } | null | undefined,
+  fileId: string,
+): boolean {
+  if (!draft) return false;
+  const inAnswers = Object.values(draft.answers ?? {}).some((a) => a?.file?.id === fileId);
+  const inWhole = (draft.wholePaperFiles ?? []).some((f) => f?.id === fileId);
+  return inAnswers || inWhole;
+}
+
+/**
+ * Whether a student may attach a stored file to their physics-exam submission.
+ * New uploads record `kind: "answer"` and `ownerId`; legacy files uploaded
+ * before those fields existed are allowed only when referenced in the student's
+ * own draft and absent from every paper and other student's submission.
+ */
+export function canStudentAttachFile(
+  meta: { ownerId?: string; kind?: string },
+  userId: string,
+  legacyAllowed: boolean,
+): boolean {
+  if (meta.kind && meta.kind !== "answer") return false;
+  if (meta.ownerId) return meta.ownerId === userId;
+  return legacyAllowed;
+}

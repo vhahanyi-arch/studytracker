@@ -31,8 +31,11 @@ const harnesses = readdirSync('scripts')
 let failed = 0;
 let skipped = 0;
 for (const name of harnesses) {
+  const args = name.startsWith('test-as-physics')
+    ? [`scripts/${name}`, '--production']
+    : [`scripts/${name}`];
   try {
-    execFileSync(process.execPath, [`scripts/${name}`], { stdio: 'pipe' });
+    execFileSync(process.execPath, args, { stdio: 'pipe' });
     console.log(`  PASS ${name}`);
   } catch (error) {
     // Exit code 2 means the harness had no fixtures to run against, which is

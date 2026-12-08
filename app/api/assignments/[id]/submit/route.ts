@@ -1,5 +1,6 @@
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
+import { safeUploadFilename } from "@/lib/assignment-files";
 import { ensureSchema, sql } from "@/lib/db";
 import { gradeQuestion } from "@/lib/grade-question";
 import { questionPages, wholePaperLink } from "@/lib/handwritten-pages";
@@ -88,16 +89,37 @@ export async function POST(
     handwrittenPageAssigned?: boolean;
     handwrittenUploadMode?: "whole_paper" | "question_specific";
   }> = [];
+  let parsedAsJson = false;
   try {
-    answerRows = JSON.parse(answerText);
-    hasTypedAnswer = answerRows.some(
-      (row) =>
-        String(row.formula ?? "").trim() ||
-        String(row.working ?? "").trim() ||
-        String(row.answer ?? "").trim() ||
-        row.answers?.some((answer) => String(answer).trim()) ||
-        String(row.drawing ?? "").startsWith("data:image/png;base64,"),
-    );
+    const parsedAnswers = JSON.parse(answerText);
+    parsedAsJson = true;
+    if (Array.isArray(parsedAnswers)) {
+      // Strictly whitelist client-supplied answer fields. Server-owned fields
+      // such as drawingUrl and handwritten* metadata are never accepted from
+      // the client, preventing arbitrary private Blob reads via drawingUrl.
+      answerRows = parsedAnswers
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
+        .map((row) => {
+          const clean: (typeof answerRows)[number] = {};
+          if (row.question !== undefined && row.question !== null) clean.question = String(row.question);
+          if (typeof row.formula === "string") clean.formula = row.formula;
+          if (typeof row.working === "string") clean.working = row.working;
+          if (typeof row.answer === "string") clean.answer = row.answer;
+          if (Array.isArray(row.answers)) clean.answers = row.answers.map((a) => String(a ?? ""));
+          if (typeof row.drawing === "string" && row.drawing.startsWith("data:image/png;base64,")) {
+            clean.drawing = row.drawing;
+          }
+          return clean;
+        });
+      hasTypedAnswer = answerRows.some(
+        (row) =>
+          String(row.formula ?? "").trim() ||
+          String(row.working ?? "").trim() ||
+          String(row.answer ?? "").trim() ||
+          row.answers?.some((answer) => String(answer).trim()) ||
+          String(row.drawing ?? "").startsWith("data:image/png;base64,"),
+      );
+    }
   } catch {
     hasTypedAnswer = Boolean(answerText);
   }
@@ -128,12 +150,13 @@ export async function POST(
       );
     uploadedPages = await Promise.all(
       handwrittenFiles.map(async (file, index) => {
+        const safeName = safeUploadFilename(file.name, "page");
         const blob = await put(
-          `submissions/${id}/${userId}/handwritten-page-${index + 1}-${Date.now()}-${file.name || "page"}`,
+          `submissions/${id}/${userId}/handwritten-page-${index + 1}-${Date.now()}-${safeName}`,
           file,
           { access: "private", addRandomSuffix: true },
         );
-        return { url: blob.url, name: file.name || `Page ${index + 1}`, type: file.type };
+        return { url: blob.url, name: safeName || `Page ${index + 1}`, type: file.type };
       }),
     );
     handwrittenUrl = JSON.stringify(uploadedPages);
@@ -182,7 +205,9 @@ export async function POST(
   }
   const storedAnswers = answerRows.length
     ? JSON.stringify(answerRows)
-    : answerText;
+    : parsedAsJson
+      ? "[]"
+      : answerText;
   const multipleChoice = String(questions[0]?.paper_mode) === "multiple_choice";
   const graded = questions.map((question) => ({
     questionId: String(question.id),

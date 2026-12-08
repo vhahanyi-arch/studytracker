@@ -1,7 +1,7 @@
-import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { ensureSchema, sql } from "@/lib/db";
 import { readJsonObject, unreadableBody } from "@/lib/request-body";
+import { currentViewer } from "@/lib/session";
 import { isChecklistObjective } from "@/lib/syllabus-checklist";
 
 function levelFrom(value: unknown) {
@@ -10,8 +10,10 @@ function levelFrom(value: unknown) {
 }
 
 export async function GET(request: Request) {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const session = await currentViewer();
+  if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  if (!session.role) return NextResponse.json({ error: "Access denied." }, { status: 403 });
+  const { userId } = session;
   await ensureSchema();
   const url = new URL(request.url);
   const level = levelFrom(url.searchParams.get("level"));
@@ -23,8 +25,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const session = await currentViewer();
+  if (!session) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  if (!session.role) return NextResponse.json({ error: "Access denied." }, { status: 403 });
+  const { userId } = session;
   await ensureSchema();
   const body = await readJsonObject(request);
   if (!body) return unreadableBody();

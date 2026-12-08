@@ -1,4 +1,3 @@
-import { auth } from "@clerk/nextjs/server";
 import { currentViewer } from "@/lib/session";
 import { accountsById, type UserLister } from "@/lib/students";
 import { assignableTo } from "@/lib/auth-rules";
@@ -17,9 +16,15 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const { userId } = await auth();
-  if (!userId)
+  const session = await currentViewer();
+  if (!session)
     return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const { userId, user } = session;
+  if (user.publicMetadata.role !== "teacher")
+    return NextResponse.json(
+      { error: "Teacher access is required." },
+      { status: 403 },
+    );
   const { id } = await context.params;
   if (!(await teacherAssignment(id, userId)))
     return NextResponse.json({ error: "Assignment not found." }, { status: 404 });

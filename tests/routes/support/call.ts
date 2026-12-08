@@ -6,10 +6,10 @@ type Handler = (request: Request, context: { params: Promise<any> }) => Promise<
 
 export async function call(
   handler: Handler,
-  options: { as?: string | null; json?: unknown; raw?: string; form?: Record<string, string | File | File[]>; params?: Record<string, string>; query?: string } = {},
+  options: { as?: string | null; method?: string; json?: unknown; raw?: string; form?: Record<string, string | File | File[]>; params?: Record<string, string>; query?: string } = {},
 ) {
   signIn(options.as ?? null);
-  const init: RequestInit = { method: "POST" };
+  const init: RequestInit = { method: options.method ?? "POST" };
   if (options.json !== undefined || options.raw !== undefined) {
     // `raw` sends the text as it is, for a body that is not valid JSON.
     init.body = options.raw ?? JSON.stringify(options.json);
@@ -19,13 +19,13 @@ export async function call(
     for (const [key, value] of Object.entries(options.form))
       for (const item of Array.isArray(value) ? value : [value]) form.append(key, item);
     init.body = form;
-  } else init.method = "GET";
+  } else if (!options.method) init.method = "GET";
   const request = new Request(`http://localhost/api/test${options.query ? "?" + options.query : ""}`, init);
   const response = await handler(request, { params: Promise.resolve(options.params ?? {}) });
   const type = response.headers.get("content-type") ?? "";
   // Tests read whatever shape each route returns.
   const body: any = type.includes("json") ? await response.json() : await response.arrayBuffer();
-  return { status: response.status, body };
+  return { status: response.status, body, headers: response.headers };
 }
 
 export const pdf = (name: string) => new File([`%PDF-1.4 ${name}`], `${name}.pdf`, { type: "application/pdf" });

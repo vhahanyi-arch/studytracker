@@ -96,12 +96,12 @@ if(production) {
   const draft = createDraft(exports.testHelpers);
   for(const tier of ['foundational','application','reasoning']) for(let i=0;i<1000;i++) {
     const before=state, expected=draft(tier); state=before;
-    assert.equal(JSON.stringify(generate(tier)),JSON.stringify(expected),'Draft/production drift');
+    assert.equal(JSON.stringify(generate(tier).map(({unit:_u,...rest})=>rest)),JSON.stringify(expected),'Draft/production drift');
   }
   assert.ok(compiled.supportsPhysicsUnit('as','as-u1'));
   assert.ok(!compiled.supportsPhysicsUnit('as','as-u9999'));
   assert.throws(()=>compiled.makePhysicsQuestions('as','as-u9999','foundational'));
-  const page=fs.readFileSync('app/page.tsx','utf8');
+  const page=fs.readFileSync('lib/portal-content.ts','utf8');
   assert.match(page,/id:"as-u1"[^\n]+available:true/);
   console.log('3,000 draft/production parity sets and AS registration/UI checks passed.');
 }

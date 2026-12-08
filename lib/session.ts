@@ -11,6 +11,10 @@ export async function currentViewer() {
   if (!userId) return null;
   const clerk = await clerkClient();
   const user = await clerk.users.getUser(userId);
+  // Accounts still on a teacher-issued temporary password cannot use portal
+  // APIs directly until they complete POST /api/account/password (which does
+  // not go through currentViewer).
+  if (user.publicMetadata.mustChangePassword) return null;
   const role = user.publicMetadata.role;
   return {
     userId,

@@ -10,6 +10,13 @@
 
 const TOKEN = /^vercel_blob_rw_([A-Za-z0-9]+)_[A-Za-z0-9]+$/;
 
+export function blobStoreId(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const { token } = cleanBlobToken(raw);
+  const match = token ? TOKEN.exec(token) : null;
+  return match ? match[1] : null;
+}
+
 export function cleanBlobToken(raw: string | undefined): { token: string | undefined; fixes: string[] } {
   if (raw === undefined) return { token: undefined, fixes: [] };
   const fixes: string[] = [];
@@ -21,7 +28,7 @@ export function cleanBlobToken(raw: string | undefined): { token: string | undef
   strip(/[\u0000-\u001f\u007f​-‍﻿]/g, "invisible characters");
   strip(/^\s+|\s+$/g, "spaces around it");
   strip(/^export\s+/, "an export prefix");
-  strip(/^BLOB_READ_WRITE_TOKEN\s*=\s*/, "the variable name");
+  strip(/^(?:PREVIEW_)?BLOB_READ_WRITE_TOKEN\s*=\s*/, "the variable name");
   const quoted = /^(["'`])(.*)\1$/.exec(token);
   if (quoted) { token = quoted[2].trim(); fixes.push("quotes"); }
   return { token, fixes };

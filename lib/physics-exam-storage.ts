@@ -46,7 +46,12 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
   return Buffer.concat(chunks);
 }
 
-export async function storeFile(file: File, kind: "pdf" | "answer"): Promise<StoredFile> {
+export type StoredFileMeta = StoredFile & {
+  ownerId?: string;
+  kind?: "pdf" | "answer";
+};
+
+export async function storeFile(file: File, kind: "pdf" | "answer", ownerId?: string): Promise<StoredFile> {
   if (file.size === 0 || file.size > 25 * 1024 * 1024) throw Error("Files must be between 1 byte and 25 MB.");
   const bytes = Buffer.from(await file.arrayBuffer());
   let mime = "";
@@ -55,23 +60,31 @@ export async function storeFile(file: File, kind: "pdf" | "answer"): Promise<Sto
   else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = "image/jpeg";
   if (!mime || (kind === "pdf" && mime !== "application/pdf")) throw Error("Use a valid PDF" + (kind === "answer" ? ", PNG or JPEG" : "") + ".");
 
-  const meta: StoredFile = { id: crypto.randomUUID(), name: file.name.slice(0, 200), mime, size: bytes.length };
-  await logged("put", put(PREFIX + meta.id, bytes, { access: "private", contentType: mime }));
-  await logged("put", put(PREFIX + meta.id + ".json", JSON.stringify(meta), { access: "private", contentType: "application/json" }));
-  return meta;
+  const publicMeta: StoredFile = { id: crypto.randomUUID(), name: file.name.slice(0, 200), mime, size: bytes.length };
+  const storedMeta: StoredFileMeta = { ...publicMeta, kind, ...(ownerId ? { ownerId } : {}) };
+  await logged("put", put(PREFIX + publicMeta.id, bytes, { access: "private", contentType: mime }));
+  await logged("put", put(PREFIX + publicMeta.id + ".json", JSON.stringify(storedMeta), { access: "private", contentType: "application/json" }));
+  return publicMeta;
 }
 
-export async function getFile(id: string): Promise<{ meta: StoredFile; bytes: Buffer }> {
+export async function getFileMeta(id: string): Promise<StoredFileMeta> {
   if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid file ID.");
 
   const metaResult = await get(PREFIX + id + ".json", { access: "private" });
   if (!metaResult || metaResult.statusCode !== 200 || !metaResult.stream) throw Error("File not found.");
-  const meta: StoredFile = JSON.parse((await streamToBuffer(metaResult.stream)).toString("utf8"));
+  return JSON.parse((await streamToBuffer(metaResult.stream)).toString("utf8")) as StoredFileMeta;
+}
+
+export async function getFileBytes(id: string): Promise<Buffer> {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid file ID.");
 
   const fileResult = await get(PREFIX + id, { access: "private" });
   if (!fileResult || fileResult.statusCode !== 200 || !fileResult.stream) throw Error("File not found.");
-  const bytes = await streamToBuffer(fileResult.stream);
+  return streamToBuffer(fileResult.stream);
+}
 
+export async function getFile(id: string): Promise<{ meta: StoredFileMeta; bytes: Buffer }> {
+  const [meta, bytes] = await Promise.all([getFileMeta(id), getFileBytes(id)]);
   return { meta, bytes };
 }
 

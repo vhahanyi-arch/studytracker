@@ -44,16 +44,34 @@ test("a preview uses only its own file store, never a connected or live one", ()
   const env: Record<string, string | undefined> = {
     VERCEL_ENV: "preview",
     BLOB_STORE_ID: "store_live",
-    BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live_secret",
-    PREVIEW_BLOB_READ_WRITE_TOKEN: " vercel_blob_rw_preview_secret ",
+    BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live123_secret",
+    PREVIEW_BLOB_READ_WRITE_TOKEN: " vercel_blob_rw_preview456_secret ",
   };
   usePreviewBlobStore(env, quiet);
   assert.equal(env.BLOB_STORE_ID, undefined);
-  assert.equal(env.BLOB_READ_WRITE_TOKEN, "vercel_blob_rw_preview_secret");
+  assert.equal(env.BLOB_READ_WRITE_TOKEN, "vercel_blob_rw_preview456_secret");
 
-  const bare: Record<string, string | undefined> = { VERCEL_ENV: "preview", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live_secret" };
+  const bare: Record<string, string | undefined> = { VERCEL_ENV: "preview", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live123_secret" };
   usePreviewBlobStore(bare, quiet);
   assert.equal(bare.BLOB_READ_WRITE_TOKEN, undefined, "no preview token: no store at all");
+
+  const warnings: string[] = [];
+  const sameStore: Record<string, string | undefined> = {
+    VERCEL_ENV: "preview",
+    BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live123_secretA",
+    PREVIEW_BLOB_READ_WRITE_TOKEN: 'PREVIEW_BLOB_READ_WRITE_TOKEN="vercel_blob_rw_live123_secretB"',
+  };
+  usePreviewBlobStore(sameStore, (line) => warnings.push(line));
+  assert.equal(sameStore.BLOB_READ_WRITE_TOKEN, undefined, "same store id as live: refused");
+  const sameConnected: Record<string, string | undefined> = {
+    VERCEL_ENV: "preview",
+    BLOB_STORE_ID: "store_live123",
+    PREVIEW_BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_live123_secretC",
+  };
+  usePreviewBlobStore(sameConnected, (line) => warnings.push(line));
+  assert.equal(sameConnected.BLOB_STORE_ID, undefined);
+  assert.equal(sameConnected.BLOB_READ_WRITE_TOKEN, undefined, "same store id as connected live store: refused");
+  assert.equal(warnings.length, 2);
 });
 
 test("outside previews the file store settings are untouched", () => {
@@ -62,9 +80,19 @@ test("outside previews the file store settings are untouched", () => {
   assert.deepEqual(env, { VERCEL_ENV: "production", BLOB_STORE_ID: "s", BLOB_READ_WRITE_TOKEN: "t", PREVIEW_BLOB_READ_WRITE_TOKEN: "p" });
 });
 
-test("only a preview takes PREVIEW_CLERK_SECRET_KEY", () => {
-  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview", PREVIEW_CLERK_SECRET_KEY: " sk_test_preview " }), "sk_test_preview");
-  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview", PREVIEW_CLERK_SECRET_KEY: "" }), undefined);
-  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview" }), undefined);
-  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "production", PREVIEW_CLERK_SECRET_KEY: "sk_test_preview" }), undefined);
+test("only a preview takes PREVIEW_CLERK_SECRET_KEY, and refuses the live key", () => {
+  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview", PREVIEW_CLERK_SECRET_KEY: " sk_test_preview " }, quiet), "sk_test_preview");
+  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview", PREVIEW_CLERK_SECRET_KEY: "" }, quiet), undefined);
+  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "preview" }, quiet), undefined);
+  assert.equal(previewClerkSecretKey({ VERCEL_ENV: "production", PREVIEW_CLERK_SECRET_KEY: "sk_test_preview" }, quiet), undefined);
+  const warnings: string[] = [];
+  assert.equal(
+    previewClerkSecretKey(
+      { VERCEL_ENV: "preview", CLERK_SECRET_KEY: "sk_live_same", PREVIEW_CLERK_SECRET_KEY: " sk_live_same " },
+      (line) => warnings.push(line),
+    ),
+    undefined,
+  );
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /live Clerk key/);
 });

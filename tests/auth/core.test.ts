@@ -186,12 +186,13 @@ test('an unknown student id is not found rather than an error',async()=>{
  }
  assert.deepEqual(f.updated,[]);
 });
-test('resetting a student re-arms the forced change and keeps the owner',async()=>{
+test('resetting a student re-arms the forced change, revokes other sessions, and keeps the owner',async()=>{
  const f=fake([{id:'s_1',username:'ana-k',meta:{...studentOf('t_1'),mustChangePassword:false}}]);
  const r=await resetStudentPassword(f.store,'t_1',{studentId:'s_1',password:'longenough'});
  assert.equal(r.ok,true);assert.equal(r.ok&&r.data.username,'ana-k');
  const [id,params]=f.updated[0];
  assert.equal(id,'s_1');assert.equal(params.password,'longenough');
+ assert.equal(params.signOutOfOtherSessions,true);
  assert.deepEqual(params.publicMetadata,{role:'student',teacherId:'t_1',mustChangePassword:true});
 });
 test('a reset rejected by Clerk surfaces the reason',async()=>{

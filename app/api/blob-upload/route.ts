@@ -2,6 +2,7 @@ import { currentViewer } from "@/lib/session";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
 import { readJsonObject, unreadableBody } from "@/lib/request-body";
+import { isValidHomeworkUploadPathname } from "@/lib/assignment-files";
 
 export async function POST(request: Request) {
   const parsed = await readJsonObject(request);
@@ -11,12 +12,14 @@ export async function POST(request: Request) {
     const result = await handleUpload({
       request,
       body,
-      onBeforeGenerateToken: async () => {
+      onBeforeGenerateToken: async (pathname) => {
         const session = await currentViewer();
         if (!session) throw new Error("Please sign in.");
-        const { userId, user } = session;
+        const { user } = session;
         if (user.publicMetadata.role !== "teacher")
           throw new Error("Teacher access is required.");
+        if (!isValidHomeworkUploadPathname(pathname))
+          throw new Error("Uploads are limited to homework PDF files.");
         return {
           allowedContentTypes: ["application/pdf"],
           maximumSizeInBytes: 60_000_000,

@@ -94,6 +94,7 @@ export async function GET(
       "content-type": "application/pdf",
       "content-disposition": `attachment; filename="${filename || "StudyTrack-report"}.pdf"`,
       "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
     },
   });
 }

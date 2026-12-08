@@ -132,6 +132,8 @@ export async function completeFirstPassword(
 export async function requireTeacher(store: UserStore, userId: string): Promise<Outcome<UserRecord>> {
   const teacher = await store.getUser(userId);
   if (teacher.publicMetadata.role !== "teacher") return fail(403, "Teacher access is required.");
+  if (teacher.publicMetadata.mustChangePassword)
+    return fail(403, "Change your temporary password first.");
   return ok(teacher);
 }
 
@@ -232,6 +234,8 @@ export async function resetStudentPassword(
   try {
     await store.updateUser(studentId, {
       password,
+      // Revoke active sessions opened with the previous or compromised password.
+      signOutOfOtherSessions: true,
       publicMetadata: { ...student.publicMetadata, mustChangePassword: true },
     });
     return ok({ ok: true, username: student.username });

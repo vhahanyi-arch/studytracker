@@ -1,5 +1,5 @@
 import { del, list } from "@vercel/blob";
-import { describeBlobToken } from "@/lib/blob-token";
+import { blobStoreId, describeBlobToken } from "@/lib/blob-token";
 import { sql } from "@/lib/db";
 
 // Removing the Blob files of Papers & assignments: a paper's PDFs once it is
@@ -10,17 +10,41 @@ import { sql } from "@/lib/db";
 
 // The pathname of a file in this app's Blob store, or null for anything else.
 // Kept as the URL parser leaves it (dot segments resolved, nothing decoded),
-// and an encoded slash or backslash is refused, so a prefix check on it holds.
-const storePathname = (url: string) => {
+// and encoded slashes, backslashes or dots are refused so a prefix check holds.
+// Matches @vercel/blob's store precedence: a connected BLOB_STORE_ID (with
+// OIDC or when no token is set) takes precedence over BLOB_READ_WRITE_TOKEN.
+export const storePathname = (
+  url: string,
+  token = process.env.BLOB_READ_WRITE_TOKEN,
+  connectedStoreId = process.env.BLOB_STORE_ID,
+) => {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".blob.vercel-storage.com")) return null;
-    if (/%2f|%5c/i.test(parsed.pathname)) return null;
+    const normalizedConnected = connectedStoreId?.trim().replace(/^store_/i, "") || null;
+    const expectedStore = normalizedConnected || blobStoreId(token);
+    if (expectedStore) {
+      const host = parsed.hostname.toLowerCase();
+      const prefix = expectedStore.toLowerCase();
+      if (host !== `${prefix}.private.blob.vercel-storage.com` && host !== `${prefix}.public.blob.vercel-storage.com`) {
+        return null;
+      }
+    }
+    const rawPath = url.slice(url.indexOf("/", parsed.protocol.length + 2));
+    if (/%2f|%5c|%2e/i.test(parsed.pathname) || /%2f|%5c|%2e/i.test(rawPath)) return null;
     return parsed.pathname.replace(/^\/+/, "");
   } catch {
     return null;
   }
 };
+
+// Pathname allowed for client-uploaded homework books via /api/blob-upload.
+// Scopes uploads strictly under homework/<uuid>/<filename>.pdf so a token
+// cannot be minted for assignments/, submissions/ or physics-exam/.
+export function isValidHomeworkUploadPathname(pathname: string): boolean {
+  if (!pathname || /(?:^|\/)\.\.(?:\/|$)/.test(pathname) || /[\u0000-\u001f\u007f\\]/.test(pathname)) return false;
+  return /^homework\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[^/\\]+\.pdf$/i.test(pathname);
+}
 
 // A paper given by URL must be a homework book the teacher's browser uploaded
 // (homework/<uuid>/<name>, through /api/blob-upload). Any other file in the
@@ -29,6 +53,30 @@ const storePathname = (url: string) => {
 export function homeworkUploadUrl(value: unknown) {
   const url = String(value ?? "").trim();
   return url && storePathname(url)?.startsWith("homework/") ? new URL(url).toString() : null;
+}
+
+// A student's submitted drawing URL must live in this app's Blob store under
+// that submission's own drawing prefix, never a mark scheme or another student's file.
+export function submissionDrawingUrl(value: unknown, assignmentId: string, studentId: string): string | null {
+  const url = String(value ?? "").trim();
+  if (!url) return null;
+  const pathname = storePathname(url);
+  if (!pathname) return null;
+  const prefix = `submissions/${assignmentId}/${studentId}/drawing-`;
+  return pathname.startsWith(prefix) ? new URL(url).toString() : null;
+}
+
+// Strips path separators, traversal segments and control characters from a
+// user-supplied filename before placing it inside a Blob pathname.
+export function safeUploadFilename(name: unknown, fallback = "file"): string {
+  const cleaned = String(name ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/^.*[/\\]/, "")
+    .replace(/\.\.+/g, ".")
+    .replace(/[^A-Za-z0-9._ -]/g, "_")
+    .trim()
+    .slice(0, 120);
+  return cleaned && cleaned !== "." ? cleaned : fallback;
 }
 
 // The only files cleanup may ever delete: a paper's own folders, and homework

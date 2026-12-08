@@ -14,13 +14,20 @@ import { addCurrentScreenshots } from '@/lib/exam-paper-screenshots';
 import { approvePaper, makeSubmission, overrideGrade, SubmitSchema, checkAnswer, CheckSchema } from '@/lib/physics-exam-workflows';
 import { renderPdf, startExtractionFromImages, checkExtraction, cancelExtraction } from '@/lib/physics-exam-extraction';
 import { stepTimer } from '@/lib/step-timer';
-import { getFile, storeFile, deleteFiles } from '@/lib/physics-exam-storage';
+import { getFile, getFileMeta, storeFile, deleteFiles } from '@/lib/physics-exam-storage';
 import { extractPdfPages } from '@/lib/server-pdf';
 import { multipleChoicePaper, questionCrops, CROPS_VERSION } from '@/lib/exam-paper-layout';
 import { structuredPaper } from '@/lib/structured-paper';
-import { studentView, filesOfPaper } from '@/lib/exam-paper-access';
+import {
+  studentView,
+  filesOfPaper,
+  paperHasFile,
+  submissionHasFile,
+  draftHasFile,
+  canStudentAttachFile,
+} from '@/lib/exam-paper-access';
 import { ExamDraftSchema, MAX_DRAFT_BYTES } from '@/lib/exam-drafts';
-import type { Paper, Answer } from '@/lib/physics-extraction-schema';
+import type { Paper, Answer, StoredFile, Submission } from '@/lib/physics-extraction-schema';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -95,9 +102,12 @@ export async function POST(request: Request) {
       const action = form.get('action');
 
       if (action === 'attachment') {
+        if (role !== 'student') return NextResponse.json({ error: 'Student access is required.' }, { status: 403 });
+        if (!(await teacherFor(userId)))
+          return NextResponse.json({ error: 'You are not linked to a teacher yet.' }, { status: 403 });
         const file = form.get('file');
         if (!(file instanceof File)) throw Error('Choose an answer file.');
-        return NextResponse.json({ file: await storeFile(file, 'answer') });
+        return NextResponse.json({ file: await storeFile(file, 'answer', userId) });
       }
 
       if (action !== 'extract') throw Error('Unknown upload action.');
@@ -116,8 +126,8 @@ export async function POST(request: Request) {
       const bytesOf = async (file: File) => new Uint8Array(await file.arrayBuffer());
       const saveFiles = async (): Promise<Paper['files']> => {
         const [q, m] = await timer.step('Saving the PDFs', Promise.all([
-          storeFile(question, 'pdf'),
-          !combined ? storeFile(scheme as File, 'pdf') : Promise.resolve(null),
+          storeFile(question, 'pdf', userId),
+          !combined ? storeFile(scheme as File, 'pdf', userId) : Promise.resolve(null),
         ]), 60_000);
         return [{ role: combined ? 'combined' : 'questions', file: q }, ...(m ? [{ role: 'scheme' as const, file: m }] : [])];
       };
@@ -235,15 +245,51 @@ export async function POST(request: Request) {
       if (role !== 'student') return NextResponse.json({ error: 'Student access is required.' }, { status: 403 });
       const input = SubmitSchema.parse(body);
       const owner = await getPaperWithOwner(input.paperId);
-      if (!owner) throw Error('Paper not found.');
       const myTeacherId = await teacherFor(userId);
-      if (!myTeacherId || myTeacherId !== owner.teacherId) throw Error('Paper not found.');
+      if (!owner || owner.paper.status !== 'ready' || !myTeacherId || myTeacherId !== owner.teacherId)
+        throw Error('Paper not found.');
       // Answers checked while working were seen with their marks, so the
       // paper counts as practice whatever the student chose.
       const practised = (await checkedExamQuestions(userId, input.paperId)).length > 0;
-      const answers: Answer[] = await Promise.all(input.answers.map(async (a) => ({ ...a, file: a.fileId ? (await getFile(a.fileId)).meta : null })));
+      const parseJson = <T,>(raw: unknown): T => (typeof raw === 'string' ? JSON.parse(raw) : raw) as T;
+      let ownDraftPromise: Promise<unknown | null> | null = null;
+      const resolveStudentFile = async (fileId: string): Promise<StoredFile> => {
+        const meta = await getFileMeta(fileId);
+        let legacyAllowed = false;
+        if (!meta.ownerId && !meta.kind) {
+          // Legacy upload from before ownerId/kind metadata existed: allow only
+          // when referenced in the student's own draft AND absent from every
+          // paper, extraction job, and every other student's submission or draft.
+          ownDraftPromise ??= getExamDraft(userId, input.paperId);
+          const [ownDraft, paperRows, jobRows, otherSubs, otherDrafts] = await Promise.all([
+            ownDraftPromise,
+            sql`SELECT payload FROM physics_exam_papers WHERE payload::text LIKE ${'%' + fileId + '%'}`,
+            sql`SELECT payload FROM physics_exam_jobs WHERE payload::text LIKE ${'%' + fileId + '%'}`,
+            sql`SELECT payload FROM physics_exam_submissions WHERE student_id <> ${userId} AND payload::text LIKE ${'%' + fileId + '%'}`,
+            sql`SELECT payload FROM physics_exam_drafts WHERE student_id <> ${userId} AND payload::text LIKE ${'%' + fileId + '%'}`,
+          ]);
+          const inOwnDraft = draftHasFile(ownDraft as Parameters<typeof draftHasFile>[0], fileId);
+          const belongsToPaper = paperRows.some((r) => paperHasFile(parseJson<Paper>(r.payload), fileId));
+          const belongsToJob = jobRows.some((r) => {
+            const p = parseJson<{ files?: Paper['files'] }>(r.payload);
+            return (p.files ?? []).some((f) => f.file.id === fileId);
+          });
+          const belongsToOtherStudent = otherSubs.some((r) => submissionHasFile(parseJson<Submission>(r.payload), fileId));
+          const inOtherDraft = otherDrafts.some((r) =>
+            draftHasFile(parseJson<Parameters<typeof draftHasFile>[0]>(r.payload), fileId),
+          );
+          legacyAllowed = inOwnDraft && !belongsToPaper && !belongsToJob && !belongsToOtherStudent && !inOtherDraft;
+        }
+        if (!canStudentAttachFile(meta, userId, legacyAllowed)) {
+          throw Error('Attached file not found.');
+        }
+        return { id: meta.id, name: meta.name, mime: meta.mime, size: meta.size };
+      };
+      const answers: Answer[] = await Promise.all(
+        input.answers.map(async (a) => ({ ...a, file: a.fileId ? await resolveStudentFile(a.fileId) : null })),
+      );
       const wholePaperFiles = input.wholePaperFiles?.length
-        ? await Promise.all(input.wholePaperFiles.map(async (id) => (await getFile(id)).meta))
+        ? await Promise.all(input.wholePaperFiles.map((id) => resolveStudentFile(id)))
         : undefined;
       const submission = makeSubmission(owner.paper, displayName(user), input.selfPractice || practised, answers, wholePaperFiles);
       await insertSubmission(userId, submission);

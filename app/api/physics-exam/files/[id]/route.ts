@@ -1,54 +1,56 @@
 import { NextResponse } from "next/server";
 import { currentViewer } from "@/lib/session";
 import { sql, ensureSchema } from "@/lib/db";
-import { getFile } from "@/lib/physics-exam-storage";
+import { getFileBytes, getFileMeta, type StoredFileMeta } from "@/lib/physics-exam-storage";
 import { teacherFor } from "@/lib/physics-exam-repository";
-import { studentMayOpen } from "@/lib/exam-paper-access";
+import { paperHasFile, studentMayOpen, submissionHasFile } from "@/lib/exam-paper-access";
+import type { Paper, Submission } from "@/lib/physics-extraction-schema";
 
 export const runtime = "nodejs";
 
-// A file's id can appear in three places: a paper's own uploaded PDFs
-// (files array), an individual answer's attached file, or a submission's
-// wholePaperFiles. Rather than parse and search JSON payloads for every
-// paper and submission a user can reach, this checks JSONB containment
-// directly in SQL, scoped to papers/submissions the requester actually owns
-// or is otherwise entitled to see (teacher: their own papers and any
-// submission to them; student: their own submissions and papers from their
-// own teacher, using the shared teacherFor() lookup rather than checking
-// the enrollment table directly -- that used to be duplicated here with
-// only one of teacherFor's two fallback checks, which meant a student
-// linked to their teacher only via the assignment-linkage fallback could
-// see a paper but was then incorrectly denied access to its own file).
-async function canAccessFile(userId: string, role: unknown, fileId: string): Promise<boolean> {
+const parseJson = <T,>(raw: unknown): T => (typeof raw === "string" ? JSON.parse(raw) : raw) as T;
+
+// Exact structural access check for physics-exam files. Never authorizes via
+// `payload::text LIKE` alone (which would match a UUID typed inside an answer's
+// text field); every candidate row is verified against its actual file fields.
+async function canAccessFile(
+  userId: string,
+  role: unknown,
+  fileId: string,
+  meta: StoredFileMeta,
+): Promise<boolean> {
   if (role === "teacher") {
-    const rows = await sql`
-      SELECT 1 FROM physics_exam_papers
-      WHERE teacher_id=${userId} AND payload::text LIKE ${"%" + fileId + "%"}
-      UNION
-      SELECT 1 FROM physics_exam_submissions s
-      JOIN physics_exam_papers p ON p.id = s.paper_id
-      WHERE p.teacher_id=${userId} AND s.payload::text LIKE ${"%" + fileId + "%"}
-      LIMIT 1
-    `;
-    return rows.length > 0;
+    if (meta.kind === "pdf" && meta.ownerId === userId) return true;
+    const [papers, subs, jobs] = await Promise.all([
+      sql`SELECT payload FROM physics_exam_papers WHERE teacher_id=${userId} AND payload::text LIKE ${"%" + fileId + "%"}`,
+      sql`SELECT s.payload FROM physics_exam_submissions s JOIN physics_exam_papers p ON p.id = s.paper_id WHERE p.teacher_id=${userId} AND s.payload::text LIKE ${"%" + fileId + "%"}`,
+      sql`SELECT payload FROM physics_exam_jobs WHERE teacher_id=${userId} AND payload::text LIKE ${"%" + fileId + "%"}`,
+    ]);
+    if (papers.some((row) => paperHasFile(parseJson<Paper>(row.payload), fileId))) return true;
+    if (subs.some((row) => submissionHasFile(parseJson<Submission>(row.payload), fileId))) return true;
+    return jobs.some((row) => {
+      const payload = parseJson<{ files?: Paper["files"] }>(row.payload);
+      return (payload.files ?? []).some((f) => f.file.id === fileId);
+    });
   }
   if (role === "student") {
-    const ownSubmission = await sql`
-      SELECT 1 FROM physics_exam_submissions
+    // Student's own uploaded answer attachment (works in draft and after submit).
+    if (meta.kind === "answer" && meta.ownerId === userId) return true;
+    // Own submissions: check ONLY structured file fields, never answer text.
+    const ownSubmissions = await sql`
+      SELECT payload FROM physics_exam_submissions
       WHERE student_id=${userId} AND payload::text LIKE ${"%" + fileId + "%"}
-      LIMIT 1
     `;
-    if (ownSubmission.length > 0) return true;
+    if (ownSubmissions.some((row) => submissionHasFile(parseJson<Submission>(row.payload), fileId))) return true;
     const myTeacherId = await teacherFor(userId);
     if (!myTeacherId) return false;
     // Only a published paper's question pages: not its mark scheme, and
     // nothing from a draft the teacher has not released.
     const teacherPapers = await sql`
       SELECT payload FROM physics_exam_papers
-      WHERE teacher_id=${myTeacherId} AND payload::text LIKE ${"%" + fileId + "%"}
+      WHERE teacher_id=${myTeacherId} AND status='ready' AND payload::text LIKE ${"%" + fileId + "%"}
     `;
-    return teacherPapers.some((row) =>
-      studentMayOpen(typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload, fileId));
+    return teacherPapers.some((row) => studentMayOpen(parseJson<Paper>(row.payload), fileId));
   }
   return false;
 }
@@ -61,14 +63,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   await ensureSchema();
   const { userId, user } = session;
   try {
-    const allowed = await canAccessFile(userId, user.publicMetadata.role, id);
+    const meta = await getFileMeta(id);
+    const allowed = await canAccessFile(userId, user.publicMetadata.role, id, meta);
     if (!allowed) return NextResponse.json({ error: "File not found." }, { status: 404 });
-    const { meta, bytes } = await getFile(id);
+    const bytes = await getFileBytes(id);
+    const safeDispositionName = meta.name.replace(/["\r\n\\;]/g, "").slice(0, 180) || "file";
     return new NextResponse(new Uint8Array(bytes), {
       headers: {
         "Content-Type": meta.mime,
-        "Content-Disposition": "inline; filename=\"" + meta.name.replace(/"/g, "") + "\"",
+        "Content-Disposition": `inline; filename="${safeDispositionName}"`,
         "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch {

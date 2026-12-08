@@ -92,9 +92,9 @@ const body=fs.readFileSync('scripts/as-physics-u7.draft.mjs','utf8').split('// B
 function visit(node){if(ts.isConditionalExpression(node)){conditionalChecks++;assert.notEqual(node.whenTrue.getText(ast),node.whenFalse.getText(ast),'Dead conditional');}ts.forEachChild(node,visit);}visit(ast);
 console.log(JSON.stringify({mode:production?'compiled production':'draft',iterationsPerTier:iterations,sets:iterations*3,questions,objectivesCovered:coverage.size,uglyDecimals:decimals,waveChecks,algebraChecks,conditionalChecks,failures:[...failures],variation:[...seen].map(([id,s])=>({id,prompts:s.prompts.size,answers:s.answers.size}))},null,2));
 assert.equal(failures.size,0);assert.equal(seen.size,18);
-if(production){const draft=createDraft(helpers.testHelpers);for(const tier of ['foundational','application','reasoning'])for(let i=0;i<1000;i++){const before=state,expected=draft(tier);state=before;assert.equal(JSON.stringify(generate(tier)),JSON.stringify(expected),'Draft/production drift');}
+if(production){const draft=createDraft(helpers.testHelpers);for(const tier of ['foundational','application','reasoning'])for(let i=0;i<1000;i++){const before=state,expected=draft(tier);state=before;assert.equal(JSON.stringify(generate(tier).map(({unit:_u,...rest})=>rest)),JSON.stringify(expected),'Draft/production drift');}
   assert.ok(compiled.supportsPhysicsUnit('as','as-u7'));
-  if(!process.argv.includes('--before-enable'))assert.match(fs.readFileSync('app/page.tsx','utf8'),/id:"as-u7"[^\n]+available:true/);
+  if(!process.argv.includes('--before-enable'))assert.match(fs.readFileSync('lib/portal-content.ts','utf8'),/id:"as-u7"[^\n]+available:true/);
   assert.ok(!compiled.supportsPhysicsUnit('as','as-u9999'));
   console.log(`3,000 draft/production parity sets and registration checks passed. UI availability ${process.argv.includes('--before-enable')?'deferred until enablement':'check passed'}.`);
 }

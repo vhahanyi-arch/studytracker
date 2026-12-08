@@ -127,8 +127,8 @@ export async function POST(request: Request) {
 
   const id = crypto.randomUUID();
   const [paperBlob, schemeBlob] = await Promise.all([
-    paper instanceof File ? put(`assignments/${id}/question-paper.pdf`, paper, { access: "private", addRandomSuffix: false }) : null,
-    scheme instanceof File ? put(`assignments/${id}/mark-scheme.pdf`, scheme, { access: "private", addRandomSuffix: false }) : null,
+    paper instanceof File ? put(`assignments/${id}/question-paper.pdf`, paper, { access: "private", addRandomSuffix: true }) : null,
+    scheme instanceof File ? put(`assignments/${id}/mark-scheme.pdf`, scheme, { access: "private", addRandomSuffix: true }) : null,
   ]);
   const savedPaperUrl = paperBlob?.url || paperUrl!;
   const savedSchemeUrl = schemeBlob?.url || null;

@@ -42,8 +42,9 @@ export async function GET(
   return new NextResponse(result.stream, {
     headers: {
       "Content-Type": file.type || result.blob.contentType || "application/octet-stream",
-      "Content-Disposition": `inline; filename="${String(file.name || `handwritten-page-${pageIndex + 1}`).replace(/["\r\n]/g, "")}"`,
+      "Content-Disposition": `inline; filename="${String(file.name || `handwritten-page-${pageIndex + 1}`).replace(/["\r\n\\;]/g, "")}"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
