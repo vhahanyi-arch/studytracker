@@ -20,10 +20,8 @@ export function calculateExpression(source: string) {
   const tokens = normalized.match(/\d+(?:\.\d+)?|[()+\-*/^]/g) || [];
   if (tokens.join("") !== normalized) return null;
   let cursor = 0;
-  const primary = (): number => {
+  const atom = (): number => {
     const token = tokens[cursor++];
-    if (token === "+") return primary();
-    if (token === "-") return -primary();
     if (token === "(") {
       const value = expression();
       if (tokens[cursor++] !== ")") throw new Error("parenthesis");
@@ -33,19 +31,26 @@ export function calculateExpression(source: string) {
     if (!Number.isFinite(value)) throw new Error("number");
     return value;
   };
+  // Exponentiation binds tighter than unary minus ("-2^2" = "-4", "(-2)^2" = "4"),
+  // while the exponent itself may be signed ("2^-3" = "0.125").
   const power = (): number => {
-    let value = primary();
-    while (tokens[cursor] === "^") {
+    let value = atom();
+    if (tokens[cursor] === "^") {
       cursor += 1;
-      value **= power();
+      value **= unary();
     }
     return value;
   };
+  const unary = (): number => {
+    if (tokens[cursor] === "+") { cursor += 1; return unary(); }
+    if (tokens[cursor] === "-") { cursor += 1; return -unary(); }
+    return power();
+  };
   const term = (): number => {
-    let value = power();
+    let value = unary();
     while (tokens[cursor] === "*" || tokens[cursor] === "/") {
       const operator = tokens[cursor++];
-      const right = power();
+      const right = unary();
       value = operator === "*" ? value * right : value / right;
     }
     return value;
@@ -172,9 +177,9 @@ export function generateHomeworkDraftFromText(rawText: string, splitExercises = 
       const value = Number(match[1]) * Number(match[2]) / 100;
       add(match[0], String(Number(value.toFixed(8))));
     }
-    const equation = line.match(/(-?\d+(?:\.\d+)?)?\s*[xX]\s*([+\-]\s*\d+(?:\.\d+)?)?\s*=\s*(-?\d+(?:\.\d+)?)/);
+    const equation = line.match(/(-?\d+(?:\.\d+)?|-)?\s*[xX]\s*([+\-]\s*\d+(?:\.\d+)?)?\s*=\s*(-?\d+(?:\.\d+)?)/);
     if (equation) {
-      const coefficient = equation[1] ? Number(equation[1]) : 1;
+      const coefficient = equation[1] === "-" ? -1 : equation[1] ? Number(equation[1]) : 1;
       const constant = equation[2] ? Number(equation[2].replace(/\s/g, "")) : 0;
       const right = Number(equation[3]);
       if (coefficient) add(equation[0], String(Number(((right - constant) / coefficient).toFixed(8))));

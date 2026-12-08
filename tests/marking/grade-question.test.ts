@@ -98,3 +98,19 @@ test("normalizeAnswer and parseNumericAnswer", () => {
   assert.equal(parseNumericAnswer("1/4"), 0.25);
   assert.ok(Number.isNaN(parseNumericAnswer("none")));
 });
+
+test("units, expressions, inequalities, ratios, thousands, mixed numbers and superscripts are marked safely", () => {
+  assert.equal(mark("5 m", "5 cm").proposed, 0);
+  assert.equal(mark("5 m", "5 m").proposed, 2);
+  assert.equal(mark("3x + 2", "3x + 999").proposed, 0);
+  assert.equal(mark("x > 5", "x < 5").proposed, 0);
+  assert.equal(mark("12:5", "12:99").proposed, 0);
+  assert.equal(mark("1000", "1,000").proposed, 2);
+  assert.equal(mark("1", "1,000").proposed, 0);
+  assert.equal(mark("2 1/3", "7").proposed, 0);
+  assert.equal(mark("7/3", "2 1/3").proposed, 2);
+  assert.equal(mark("3 × 10⁸", "3").proposed, 0);
+  assert.equal(mark("3 × 10⁸", "3e8").proposed, 2);
+  assert.equal(mark("y = −x", "y = -x").proposed, 2);
+  assert.equal(mark("kinetic  energy", "kinetic energy").proposed, 2);
+});

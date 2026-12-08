@@ -107,3 +107,23 @@ test('marking a physics set passes each question its unit',()=>{
  assert.deepEqual(results.map(r=>r.expected),['7 m/s²','3 kg','5']);
  assert.equal(score,67);
 });
+
+test('scientific notation and fractions match with or without units',()=>{
+ assert.ok(answerMatches('3 × 10^8',['300000000'],''));
+ assert.ok(answerMatches('3 × 10^8 m/s',['300000000'],'m/s'));
+ assert.ok(answerMatches('3 × 10⁸ m/s',['300000000'],'m/s'));
+ assert.ok(answerMatches('1/2 m',['0.5'],'m'));
+});
+
+test('open-ended IGCSE recall templates accept every valid textbook example',()=>{
+ const find=(unit:string,id:string)=>{
+  for(let i=0;i<60;i++){const q=makePhysicsQuestions('igcse',unit,'foundational').find(x=>x.templateId===id);if(q)return q;}
+  throw new Error(`template ${id} not generated`);
+ };
+ const lengthQ=find('igcse-u1','igcse-u1-f3');
+ for(const ok of ['ruler','metre rule','measuring tape','tape measure']) assert.ok(answerMatches(ok,lengthQ.answers,lengthQ.unit),ok);
+ const emQ=find('igcse-u14','igcse-u14-f6');
+ for(const ok of ['relay','electric bell','loudspeaker','scrapyard crane']) assert.ok(answerMatches(ok,emQ.answers,emQ.unit),ok);
+ const bgQ=find('igcse-u20','igcse-u20-f1');
+ for(const ok of ['radon gas','cosmic rays','rocks and buildings','medical X-rays']) assert.ok(answerMatches(ok,bgQ.answers,bgQ.unit),ok);
+});

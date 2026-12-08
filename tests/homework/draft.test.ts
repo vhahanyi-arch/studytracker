@@ -21,6 +21,9 @@ test('the symbols printed in textbooks are read as operators',()=>{
 test('a leading minus negates',()=>{
  assert.equal(calculateExpression('-3 + 5'),'2');
  assert.equal(calculateExpression('2--3'),'5');
+ assert.equal(calculateExpression('-2^2'),'-4');
+ assert.equal(calculateExpression('(-2)^2'),'4');
+ assert.equal(calculateExpression('2^-3'),'0.125');
 });
 // 0.1 + 0.2 is 0.30000000000000004 in floating point.
 test('float noise is removed from decimal answers',()=>{
@@ -85,6 +88,7 @@ test('each kind of direct question is recognised',()=>{
  confident('1. Find 15% of 80','12');
  confident('1. Solve 3x + 4 = 19','5');
  confident('1. Solve x - 2 = 7','9');
+ confident('1. Solve -x + 4 = 10','-6');
  confident('1. Simplify 3x + 2x','5x');
  confident('1. Write the ratio 12 : 18 in its simplest form','2:3');
  confident('1. Round 4567 to the nearest hundred','4600');

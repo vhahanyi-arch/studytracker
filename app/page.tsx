@@ -32,6 +32,7 @@ import {
   readCloudAnswerDraft,
   writeCloudAnswerDraft,
   removeCloudAnswerDraft,
+  newerAnswerDraft,
 } from '@/lib/answer-drafts';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DeletePaperDialog } from '@/components/DeletePaperDialog';
@@ -1729,7 +1730,7 @@ function Stage7Student({ back }: { back: () => void }) {
   if (practice && session) {
     const question=session.questions[cursor];
     if(result) return <section className="stage7-practice panel practice-summary"><header><button onClick={()=>{setPractice(null);setSession(null);setResult(null);}}>Curriculum</button><div><h2>{practice.title} <span className="heading-aside">practice complete</span></h2></div><span>{result.mastered?"Mastered":"Keep practising"}</span></header><main><div className="mastery-score"><b>{result.score}%</b><span>{result.score>=80?"Strong set achieved":"Target: 80%"}</span></div><h2>{result.mastered?"Chapter mastery achieved":"Your worked review"}</h2><p>{result.strong_sets} of 2 strong sets completed · {result.hints_used} hints used</p><div className="worked-review">{result.results.map((item:any,index:number)=><article className={item.correct?"correct":"retry"} key={index}><span>{item.correct?"✓":"!"}</span><div><b>Question {index+1}: {item.prompt}</b><p>Your answer: {item.answer||"No answer"}</p><strong>{item.solution}</strong></div></article>)}</div></main><footer><button onClick={()=>{setPractice(null);setSession(null);setResult(null);}}>Return to curriculum</button><button className="primary" onClick={()=>startPractice(practice)}>Start a fresh set</button></footer></section>;
-    return <section className="stage7-practice panel"><header><button onClick={()=>{setPractice(null);setSession(null);}}>Curriculum</button><div><h2>{practice.title} <span className="heading-aside">{session.difficulty}</span></h2></div><span>Question {cursor+1} of {session.questions.length}</span></header><div className="practice-progress"><i style={{width:`${((cursor+1)/session.questions.length)*100}%`}} /></div><main><h1>{question.prompt}</h1>{hints[cursor]&&<p className="practice-hint">Hint: {question.hint}</p>}<label>Your answer<input value={answers[cursor]} onChange={event=>setAnswers(answers.map((value,index)=>index===cursor?event.target.value:value))} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();cursor<session.questions.length-1?setCursor(cursor+1):submitPractice();}}} inputMode="numeric" autoFocus /></label></main><footer><button onClick={()=>setHints(hints.map((value,index)=>index===cursor?true:value))}>{hints[cursor]?"Hint shown":"Show hint"}</button><div><button disabled={cursor===0} onClick={()=>setCursor(cursor-1)}>Previous</button>{cursor<session.questions.length-1?<button className="primary" onClick={()=>setCursor(cursor+1)}>Next</button>:<button className="primary" onClick={submitPractice}>Finish & mark set</button>}</div></footer>{practiceMessage&&<p className="queue-message">{practiceMessage}</p>}</section>;
+    return <section className="stage7-practice panel"><header><button onClick={()=>{setPractice(null);setSession(null);}}>Curriculum</button><div><h2>{practice.title} <span className="heading-aside">{session.difficulty}</span></h2></div><span>Question {cursor+1} of {session.questions.length}</span></header><div className="practice-progress"><i style={{width:`${((cursor+1)/session.questions.length)*100}%`}} /></div><main><h1>{question.prompt}</h1>{hints[cursor]&&<p className="practice-hint">Hint: {question.hint}</p>}<label>Your answer<input value={answers[cursor]} onChange={event=>setAnswers(answers.map((value,index)=>index===cursor?event.target.value:value))} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();cursor<session.questions.length-1?setCursor(cursor+1):submitPractice();}}} autoFocus /></label></main><footer><button onClick={()=>setHints(hints.map((value,index)=>index===cursor?true:value))}>{hints[cursor]?"Hint shown":"Show hint"}</button><div><button disabled={cursor===0} onClick={()=>setCursor(cursor-1)}>Previous</button>{cursor<session.questions.length-1?<button className="primary" onClick={()=>setCursor(cursor+1)}>Next</button>:<button className="primary" onClick={submitPractice}>Finish & mark set</button>}</div></footer>{practiceMessage&&<p className="queue-message">{practiceMessage}</p>}</section>;
   }
   return <>
     <div className="portal-heading"><div><p>CAMBRIDGE LOWER SECONDARY · STAGE 7</p><h1>My mathematics mastery <span className="board-code">0862</span></h1><h2>Complete this week’s focus or revise any chapter whenever you choose.</h2></div><button onClick={back}>Assigned papers</button></div>
@@ -1892,7 +1893,7 @@ function Papers({ upload }: { upload: () => void }) {
               <small>
                 {assignment.subject} · {assignment.syllabus} · {" "}
                 {assignment.due_date
-                  ? `Due ${new Date(assignment.due_date).toLocaleDateString("en-ZA")}`
+                  ? `Due ${new Date(assignment.due_date.length === 10 ? `${assignment.due_date}T00:00:00` : assignment.due_date).toLocaleDateString("en-ZA")}`
                   : "No due date"}
               </small>
               <em className={assignment.status === "assigned" ? "paper-ready" : "paper-paused"}>
@@ -2334,10 +2335,12 @@ function QuestionSetup({
     homeworkOcrWorkerRef.current = null;
   }, []);
   useEffect(() => {
-    if (!pdf) return;
+    if (!pdf || reviewingScheme || !canvasRef.current) return;
+    let cancelled = false;
     pdf.getPage(page).then(async (pdfPage: any) => {
+      if (cancelled || !canvasRef.current) return;
       const viewport = pdfPage.getViewport({ scale: 1.15 });
-      const canvas = canvasRef.current!;
+      const canvas = canvasRef.current;
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       await pdfPage.render({
@@ -2346,7 +2349,10 @@ function QuestionSetup({
         viewport,
       }).promise;
     });
-  }, [pdf, page]);
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, page, reviewingScheme]);
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
@@ -5349,7 +5355,9 @@ function AnswerWorkspace({
           if (cloudResult.status === "fulfilled") cloudDraft = cloudResult.value;
           if (deviceResult.status === "fulfilled") deviceDraft = deviceResult.value;
         }
-        const restored = cloudDraft || deviceDraft;
+        const chosen = newerAnswerDraft(cloudDraft, deviceDraft);
+        const restored = chosen?.draft ?? null;
+        const restoredFromCloud = chosen?.source === "cloud";
         const validDraft =
           restored &&
           restored.rows.length === blankRows.length &&
@@ -5385,14 +5393,14 @@ function AnswerWorkspace({
           setPaperPages(restored!.paperPages || {});
           setPaperPageNumber(restored!.paperPageNumber || 1);
           setMessage(
-            cloudDraft
+            restoredFromCloud
               ? "Your cloud draft was restored."
-              : "Your saved device draft was restored and will be copied to your account.",
+              : "Your newer device draft was restored and will be copied to your account.",
           );
         }
         setDraftReady(true);
         setSaveState(
-          validDraft ? (cloudDraft ? "cloud" : "device") : "saving",
+          validDraft ? (restoredFromCloud ? "cloud" : "device") : "saving",
         );
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
@@ -5407,11 +5415,36 @@ function AnswerWorkspace({
       cancelled = true;
     };
   }, [assignment.id, draftKey]);
+  const latestUnsavedDraft = useRef<{ key: string; assignmentId: string; draft: AnswerDraft } | null>(null);
+  const flushUnsavedDraft = (keepalive = false) => {
+    const pending = latestUnsavedDraft.current;
+    if (!pending) return;
+    latestUnsavedDraft.current = null;
+    const write = (async () => {
+      const [cloudResult, deviceResult] = await Promise.allSettled([
+        writeCloudAnswerDraft(pending.assignmentId, pending.draft, { keepalive }),
+        writeAnswerDraft(pending.key, pending.draft),
+      ]);
+      if (cloudResult.status === "fulfilled") {
+        setSaveState("cloud");
+        return;
+      }
+      if (deviceResult.status === "fulfilled") {
+        setSaveState("device");
+        return;
+      }
+      throw new Error("Draft could not be saved");
+    })();
+    pendingDraftWrite.current = write;
+    write.catch(() => setSaveState("error"));
+  };
   useEffect(() => {
     if (!draftReady || !draftKey) return;
     setSaveState("saving");
-    const timer = window.setTimeout(() => {
-      const draft: AnswerDraft = {
+    latestUnsavedDraft.current = {
+      key: draftKey,
+      assignmentId: assignment.id,
+      draft: {
         rows,
         activeIndex,
         mode,
@@ -5419,25 +5452,9 @@ function AnswerWorkspace({
         paperPageNumber,
         sitting: activeSitting,
         savedAt: new Date().toISOString(),
-      };
-      const write = (async () => {
-        const [cloudResult, deviceResult] = await Promise.allSettled([
-          writeCloudAnswerDraft(assignment.id, draft),
-          writeAnswerDraft(draftKey, draft),
-        ]);
-        if (cloudResult.status === "fulfilled") {
-          setSaveState("cloud");
-          return;
-        }
-        if (deviceResult.status === "fulfilled") {
-          setSaveState("device");
-          return;
-        }
-        throw new Error("Draft could not be saved");
-      })();
-      pendingDraftWrite.current = write;
-      write.catch(() => setSaveState("error"));
-    }, 900);
+      },
+    };
+    const timer = window.setTimeout(() => flushUnsavedDraft(false), 900);
     return () => window.clearTimeout(timer);
   }, [
     rows,
@@ -5450,7 +5467,34 @@ function AnswerWorkspace({
     draftKey,
     assignment.id,
   ]);
+  // Flush any pending keystrokes on tab switch, page close, or Back navigation
+  // so the last 900 ms of typing is never lost.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushUnsavedDraft(true);
+    };
+    const onPageHide = () => flushUnsavedDraft(true);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+      flushUnsavedDraft(true);
+    };
+  }, []);
+  useEffect(() => {
+    const hasLocalFiles =
+      wholePaperFiles.length > 0 || Object.keys(questionSpecificFiles).length > 0;
+    if (!hasLocalFiles) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [wholePaperFiles.length, questionSpecificFiles]);
   async function clearSavedDraft() {
+    latestUnsavedDraft.current = null;
     setDraftReady(false);
     await pendingDraftWrite.current.catch(() => undefined);
     await Promise.allSettled([
@@ -5883,6 +5927,7 @@ function AnswerWorkspace({
                     paperQuestions[activeIndex]?.response_type ===
                       "drawing") && (
                     <DrawingPad
+                      key={activeIndex}
                       background={
                         paperQuestions[activeIndex]?.response_type === "drawing"
                           ? questionBackgrounds[activeIndex]
@@ -6335,33 +6380,41 @@ function StudentPortal({ switchRole }: { switchRole: () => void }) {
               : studentArea === "physicsExam"
                 ? "exam"
                 : "classroom";
+  const goToStudentArea = (area: typeof studentArea) => {
+    if (activeAssignment || studentArea !== area) {
+      changeBinder(() => {
+        setActiveAssignment(null);
+        setStudentArea(area);
+      });
+    }
+  };
   const cleanNav = (
     <nav className="portal-nav">
       <p>My learning</p>
-      <button className={studentArea === "papers" ? "active" : ""} data-nav="papers" onClick={() => { if (studentArea !== "papers") changeBinder(() => setStudentArea("papers")); }}>
+      <button className={!activeAssignment && studentArea === "papers" ? "active" : ""} aria-current={!activeAssignment && studentArea === "papers" ? "page" : undefined} data-nav="papers" onClick={() => goToStudentArea("papers")}>
         <span><NavIcon name="papers" /></span>Assigned papers
       </button>
-      <button className={studentArea === "progress" ? "active" : ""} data-nav="progress" onClick={() => { if (studentArea !== "progress") changeBinder(() => setStudentArea("progress")); }}>
+      <button className={!activeAssignment && studentArea === "progress" ? "active" : ""} aria-current={!activeAssignment && studentArea === "progress" ? "page" : undefined} data-nav="progress" onClick={() => goToStudentArea("progress")}>
         <span><NavIcon name="progress" /></span>My progress
       </button>
-      <button className={studentArea === "stage7" ? "active" : ""} data-nav="stage7" onClick={() => { if (studentArea !== "stage7") changeBinder(() => setStudentArea("stage7")); }}>
+      <button className={!activeAssignment && studentArea === "stage7" ? "active" : ""} aria-current={!activeAssignment && studentArea === "stage7" ? "page" : undefined} data-nav="stage7" onClick={() => goToStudentArea("stage7")}>
         <span><NavIcon name="stage7" /></span>Stage 7 mastery
       </button>
-      <button className={studentArea === "stage89" ? "active" : ""} data-nav={`stage${lowerStage ?? 8}`} onClick={() => { if (studentArea !== "stage89") changeBinder(() => setStudentArea("stage89")); }}>
+      <button className={!activeAssignment && studentArea === "stage89" ? "active" : ""} aria-current={!activeAssignment && studentArea === "stage89" ? "page" : undefined} data-nav={`stage${lowerStage ?? 8}`} onClick={() => goToStudentArea("stage89")}>
         <span><NavIcon name={`stage${lowerStage ?? 8}`} /></span>
         {lowerStage ? `Stage ${lowerStage} mastery` : "Stages 8 & 9"}
       </button>
       {stage89Enrolled === false && (
         <>
-          <button className={studentArea === "physicsIgcse" ? "active" : ""} data-nav="igcse" onClick={() => { if (studentArea !== "physicsIgcse") changeBinder(() => setStudentArea("physicsIgcse")); }}>
+          <button className={!activeAssignment && studentArea === "physicsIgcse" ? "active" : ""} aria-current={!activeAssignment && studentArea === "physicsIgcse" ? "page" : undefined} data-nav="igcse" onClick={() => goToStudentArea("physicsIgcse")}>
             <span><NavIcon name="igcse" /></span>IGCSE 0625
           </button>
-          <button className={studentArea === "physicsAs" ? "active" : ""} data-nav="as" onClick={() => { if (studentArea !== "physicsAs") changeBinder(() => setStudentArea("physicsAs")); }}>
+          <button className={!activeAssignment && studentArea === "physicsAs" ? "active" : ""} aria-current={!activeAssignment && studentArea === "physicsAs" ? "page" : undefined} data-nav="as" onClick={() => goToStudentArea("physicsAs")}>
             <span><NavIcon name="as" /></span>AS Level 9702
           </button>
         </>
       )}
-      <button className={studentArea === "physicsExam" ? "active" : ""} data-nav="exam" onClick={() => { if (studentArea !== "physicsExam") changeBinder(() => setStudentArea("physicsExam")); }}>
+      <button className={!activeAssignment && studentArea === "physicsExam" ? "active" : ""} aria-current={!activeAssignment && studentArea === "physicsExam" ? "page" : undefined} data-nav="exam" onClick={() => goToStudentArea("physicsExam")}>
         <span><NavIcon name="exam" /></span>Physics exam papers
       </button>
     </nav>
@@ -6506,7 +6559,7 @@ function StudentPortal({ switchRole }: { switchRole: () => void }) {
                 <small>
                   {assignment.subject} · {assignment.syllabus} · {" "}
                   {assignment.due_date
-                    ? `Due ${new Date(assignment.due_date).toLocaleDateString("en-ZA")}`
+                    ? `Due ${new Date(assignment.due_date.length === 10 ? `${assignment.due_date}T00:00:00` : assignment.due_date).toLocaleDateString("en-ZA")}`
                     : "No due date"}
                 </small>
               </div>

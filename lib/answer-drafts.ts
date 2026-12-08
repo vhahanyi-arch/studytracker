@@ -1,6 +1,22 @@
+import { readReply } from "./read-reply";
+
 // Student answer drafts. Kept in IndexedDB so a closed tab or lost connection
 // does not lose work, and mirrored to the server so a different device can
 // resume. Extracted verbatim from app/page.tsx.
+
+export function newerAnswerDraft(
+  cloud: AnswerDraft | null,
+  device: AnswerDraft | null,
+): { draft: AnswerDraft; source: "cloud" | "device" } | null {
+  if (!cloud && !device) return null;
+  if (!cloud) return { draft: device!, source: "device" };
+  if (!device) return { draft: cloud, source: "cloud" };
+  const cloudTime = Date.parse(cloud.savedAt || "") || 0;
+  const deviceTime = Date.parse(device.savedAt || "") || 0;
+  return deviceTime > cloudTime
+    ? { draft: device, source: "device" }
+    : { draft: cloud, source: "cloud" };
+}
 
 export type AnswerRow = {
   question: string;
@@ -80,18 +96,20 @@ export async function readCloudAnswerDraft(assignmentId: string) {
     cache: "no-store",
   });
   if (!response.ok) throw new Error("Cloud draft unavailable");
-  const result = await response.json();
+  const result = await readReply(response);
   return (result.draft as AnswerDraft | null) || null;
 }
 
 export async function writeCloudAnswerDraft(
   assignmentId: string,
   draft: AnswerDraft,
+  options?: { keepalive?: boolean },
 ) {
   const response = await fetch(`/api/assignments/${assignmentId}/draft`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ draft }),
+    keepalive: options?.keepalive,
   });
   if (!response.ok) throw new Error("Cloud draft unavailable");
 }

@@ -25,6 +25,8 @@ export function PdfAnnotator({
   const paperCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const stroke = useRef<ReturnType<typeof beginStroke> | null>(null);
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const [pdf, setPdf] = useState<any>(null);
   const [tool, setTool] = useState<"pen" | "shade" | "eraser">("pen");
   const [message, setMessage] = useState("Loading paper…");
@@ -32,40 +34,72 @@ export function PdfAnnotator({
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    let loadingTask: { destroy?: () => Promise<void> } | null = null;
     (async () => {
       const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-      const data = await fetch(`/api/assignments/${assignment.id}/paper`).then(
-        (r) => r.arrayBuffer(),
-      );
-      const document = await pdfjs.getDocument({ data }).promise;
+      const response = await fetch(`/api/assignments/${assignment.id}/paper`);
+      if (!response.ok) throw new Error("Failed to load paper");
+      const data = await response.arrayBuffer();
+      if (cancelled) return;
+      const task = pdfjs.getDocument({ data });
+      loadingTask = task;
+      const document = await task.promise;
+      if (cancelled) {
+        void task.destroy?.();
+        return;
+      }
       setPdf(document);
       setMessage("");
-    })().catch(() => setMessage("The paper could not be loaded."));
+    })().catch(() => {
+      if (!cancelled) setMessage("The paper could not be loaded.");
+    });
+    return () => {
+      cancelled = true;
+      void loadingTask?.destroy?.();
+    };
   }, [assignment.id]);
+  // Re-render the PDF page only when the document or pageNumber changes —
+  // never on every pen stroke (pages lives in pagesRef so drawing doesn't
+  // wipe and re-rasterize the PDF page on every pointerup).
   useEffect(() => {
     if (!pdf) return;
+    let cancelled = false;
+    let renderTask: any = null;
     (async () => {
       const page = await pdf.getPage(pageNumber);
+      if (cancelled) return;
       const viewport = page.getViewport({ scale: 1.45 });
-      const base = paperCanvas.current!;
-      const ink = inkCanvas.current!;
+      const base = paperCanvas.current;
+      const ink = inkCanvas.current;
+      if (!base || !ink) return;
       base.width = ink.width = viewport.width;
       base.height = ink.height = viewport.height;
-      await page.render({
+      renderTask = page.render({
         canvas: base,
         canvasContext: base.getContext("2d")!,
         viewport,
-      }).promise;
+      });
+      await renderTask.promise;
+      if (cancelled) return;
       ink.getContext("2d")!.clearRect(0, 0, ink.width, ink.height);
-      const saved = pages[pageNumber];
+      const saved = pagesRef.current[pageNumber];
       if (saved) {
         const image = new Image();
-        image.onload = () => ink.getContext("2d")!.drawImage(image, 0, 0);
+        image.onload = () => {
+          if (!cancelled && inkCanvas.current) {
+            inkCanvas.current.getContext("2d")!.drawImage(image, 0, 0);
+          }
+        };
         image.src = saved;
       }
-    })();
-  }, [pdf, pageNumber, pages]);
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+      renderTask?.cancel?.();
+    };
+  }, [pdf, pageNumber]);
   const start = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = inkCanvas.current!;
     canvas.setPointerCapture(e.pointerId);
@@ -222,7 +256,7 @@ export function PdfAnnotator({
                 <h2>Review annotated pages</h2>
                 <p>{assignment.title}</p>
               </div>
-              <button className="x" onClick={() => setReviewing(false)}>×</button>
+              <button type="button" className="x" aria-label="Close" disabled={submitting} onClick={() => setReviewing(false)}>×</button>
             </header>
             <div className="submission-review-summary">
               <article className="complete">
@@ -272,7 +306,7 @@ export function PdfAnnotator({
                 <span>I have checked the pages I want to submit.</span>
               </label>
               <div>
-                <button type="button" onClick={() => setReviewing(false)}>
+                <button type="button" disabled={submitting} onClick={() => setReviewing(false)}>
                   Continue working
                 </button>
                 <button

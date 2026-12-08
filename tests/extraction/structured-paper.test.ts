@@ -126,7 +126,7 @@ test('a sideways scheme row is cut as a vertical strip and turned upright',()=>{
  assert.equal(upright.rotate,0);assert.ok(upright.y<0.2&&upright.y+upright.height>0.3);
 });
 test('rounding tolerance reads powers of ten as a teacher types them',()=>{
- assert.deepEqual(['1.8 × 10^-2 J','1.8 x 10^-2 J','3.0×10^8 J'].map(roundingTolerance),[0.0005,0.0005,5e6]);
+ assert.deepEqual(['1.8 × 10^-2 J','1.8 x 10^-2 J','3.0×10^8 J','1.8e-2 J','+1.8','.5'].map(roundingTolerance),[0.0005,0.0005,5e6,0.0005,0.05,0.05]);
 });
 // The June question paper was uploaded with the March mark scheme (2026-09-24).
 const withSeries=(set:Page[],series:string)=>set.map((p,i)=>i?p:{...p,runs:[...p.runs,{text:series,x:300,top:170}]});

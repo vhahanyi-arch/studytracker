@@ -135,13 +135,17 @@ export function buildProgressReportPdf(data: ReportData) {
   for (const [topic, result] of weak) {
     ensure(48); text(topic, 44, 10, true, "191 111 25"); y -= 14;
     for (const row of wrapped(`Revisit questions ${result.review.join(", ")}. Review the underlying method, correct the response using the marking guidance, and then attempt two similar questions without notes.`, 88)) {
+      ensure(14);
       text(row, 44, 9, false, "72 68 84"); y -= 12;
     }
     y -= 8;
   }
   if (data.overallFeedback) {
     ensure(75); text("Teacher feedback", 44, 14, true); y -= 18;
-    for (const row of wrapped(data.overallFeedback, 92)) { text(row, 44, 9, false, "72 68 84"); y -= 12; }
+    for (const row of wrapped(data.overallFeedback, 92)) {
+      ensure(14);
+      text(row, 44, 9, false, "72 68 84"); y -= 12;
+    }
     y -= 8;
   }
   ensure(60); text("Answer review", 44, 14, true); y -= 20;
@@ -150,19 +154,21 @@ export function buildProgressReportPdf(data: ReportData) {
       const studentLines = wrapped(question.studentAnswer || "No answer submitted", 88);
       const solutionLines = wrapped(question.correctAnswer || "Teacher-marked response", 88);
       const feedbackLines = question.feedback ? wrapped(question.feedback, 88) : [];
-      ensure(60 + (studentLines.length + solutionLines.length + feedbackLines.length) * 12);
+      // Reserve space for the question header plus its first few lines; long
+      // answers paginate inside the line loops below rather than clipping past y = 0.
+      ensure(Math.min(60 + (studentLines.length + solutionLines.length + feedbackLines.length) * 12, 120));
       text(`Question ${question.label}`, 44, 10, true);
       text(`${Number(question.score || 0)} / ${Number(question.maximum || 0)}`, 500, 10, true, question.correct ? "16 133 103" : "191 111 25");
       y -= 15; text(clean(question.topic), 44, 8, false, "101 96 118"); y -= 14;
-      text("Student response", 44, 8, true);
-      for (const row of studentLines) { y -= 11; text(row, 52, 8); }
-      y -= 14; text("Expected answer / marking guidance", 44, 8, true);
-      for (const row of solutionLines) { y -= 11; text(row, 52, 8); }
+      ensure(24); text("Student response", 44, 8, true);
+      for (const row of studentLines) { ensure(14); y -= 11; text(row, 52, 8); }
+      ensure(26); y -= 14; text("Expected answer / marking guidance", 44, 8, true);
+      for (const row of solutionLines) { ensure(14); y -= 11; text(row, 52, 8); }
       if (feedbackLines.length) {
-        y -= 14; text("Teacher comment", 44, 8, true, "91 70 175");
-        for (const row of feedbackLines) { y -= 11; text(row, 52, 8); }
+        ensure(26); y -= 14; text("Teacher comment", 44, 8, true, "91 70 175");
+        for (const row of feedbackLines) { ensure(14); y -= 11; text(row, 52, 8); }
       }
-      y -= 14; line(44, 550); y -= 12;
+      ensure(20); y -= 14; line(44, 550); y -= 12;
     }
   } else {
     const answerHeader = () => {

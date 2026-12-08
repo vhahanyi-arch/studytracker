@@ -42,47 +42,49 @@ export function finalExpression(input: string): string {
 type Unit = { scale: number; dims: number[] };
 const u = (scale: number, ...dims: number[]): Unit => ({ scale, dims });
 
+// Dimensions: [kg, m, s, A, K, mol, cd, count(Bq), angle(rad/deg), percent(%)]
 const BASE_UNITS: Record<string, Unit> = {
-  "1": u(1, 0, 0, 0, 0, 0, 0, 0),
-  kg: u(1, 1, 0, 0, 0, 0, 0, 0),
-  g: u(0.001, 1, 0, 0, 0, 0, 0, 0),
-  m: u(1, 0, 1, 0, 0, 0, 0, 0),
-  s: u(1, 0, 0, 1, 0, 0, 0, 0),
-  A: u(1, 0, 0, 0, 1, 0, 0, 0),
-  K: u(1, 0, 0, 0, 0, 1, 0, 0),
-  mol: u(1, 0, 0, 0, 0, 0, 1, 0),
-  cd: u(1, 0, 0, 0, 0, 0, 0, 1),
-  N: u(1, 1, 1, -2, 0, 0, 0, 0),
-  J: u(1, 1, 2, -2, 0, 0, 0, 0),
-  W: u(1, 1, 2, -3, 0, 0, 0, 0),
-  Pa: u(1, 1, -1, -2, 0, 0, 0, 0),
-  Hz: u(1, 0, 0, -1, 0, 0, 0, 0),
-  C: u(1, 0, 0, 1, 1, 0, 0, 0),
-  V: u(1, 1, 2, -3, -1, 0, 0, 0),
-  ohm: u(1, 1, 2, -3, -2, 0, 0, 0),
-  Ω: u(1, 1, 2, -3, -2, 0, 0, 0),
-  F: u(1, -1, -2, 4, 2, 0, 0, 0),
-  T: u(1, 1, 0, -2, -1, 0, 0, 0),
-  Wb: u(1, 1, 2, -2, -1, 0, 0, 0),
-  Bq: u(1, 0, 0, -1, 0, 0, 0, 0),
-  Gy: u(1, 0, 2, -2, 0, 0, 0, 0),
-  rad: u(1, 0, 0, 0, 0, 0, 0, 0),
+  "1": u(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+  kg: u(1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+  g: u(0.001, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+  m: u(1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
+  s: u(1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  A: u(1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0),
+  K: u(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0),
+  mol: u(1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0),
+  cd: u(1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0),
+  N: u(1, 1, 1, -2, 0, 0, 0, 0, 0, 0, 0),
+  J: u(1, 1, 2, -2, 0, 0, 0, 0, 0, 0, 0),
+  W: u(1, 1, 2, -3, 0, 0, 0, 0, 0, 0, 0),
+  Pa: u(1, 1, -1, -2, 0, 0, 0, 0, 0, 0, 0),
+  Hz: u(1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0),
+  C: u(1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0),
+  V: u(1, 1, 2, -3, -1, 0, 0, 0, 0, 0, 0),
+  ohm: u(1, 1, 2, -3, -2, 0, 0, 0, 0, 0, 0),
+  Ω: u(1, 1, 2, -3, -2, 0, 0, 0, 0, 0, 0),
+  F: u(1, -1, -2, 4, 2, 0, 0, 0, 0, 0, 0),
+  T: u(1, 1, 0, -2, -1, 0, 0, 0, 0, 0, 0),
+  Wb: u(1, 1, 2, -2, -1, 0, 0, 0, 0, 0, 0),
+  Bq: u(1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0),
+  Gy: u(1, 0, 2, -2, 0, 0, 0, 0, 0, 0, 0),
+  rad: u(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0),
   // Angles in degrees ("θ = 30°"), converted through radians.
-  "°": u(Math.PI / 180, 0, 0, 0, 0, 0, 0, 0),
-  deg: u(Math.PI / 180, 0, 0, 0, 0, 0, 0, 0),
-  min: u(60, 0, 0, 1, 0, 0, 0, 0),
-  h: u(3600, 0, 0, 1, 0, 0, 0, 0),
+  "°": u(Math.PI / 180, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0),
+  deg: u(Math.PI / 180, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0),
+  "%": u(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+  min: u(60, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  h: u(3600, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
   // Half-lives ("940 yrs"): a Julian year.
-  yr: u(31557600, 0, 0, 1, 0, 0, 0, 0),
-  yrs: u(31557600, 0, 0, 1, 0, 0, 0, 0),
-  year: u(31557600, 0, 0, 1, 0, 0, 0, 0),
-  years: u(31557600, 0, 0, 1, 0, 0, 0, 0),
-  L: u(0.001, 0, 3, 0, 0, 0, 0, 0),
-  eV: u(1.602176634e-19, 1, 2, -2, 0, 0, 0, 0),
+  yr: u(31557600, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  yrs: u(31557600, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  year: u(31557600, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  years: u(31557600, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+  L: u(0.001, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0),
+  eV: u(1.602176634e-19, 1, 2, -2, 0, 0, 0, 0, 0, 0, 0),
 };
 const SI_PREFIXES: Record<string, number> = {
-  da: 1e1, G: 1e9, M: 1e6, k: 1e3, h: 1e2, d: 1e-1, c: 1e-2,
-  m: 1e-3, u: 1e-6, μ: 1e-6, µ: 1e-6, n: 1e-9, p: 1e-12,
+  da: 1e1, T: 1e12, G: 1e9, M: 1e6, k: 1e3, h: 1e2, d: 1e-1, c: 1e-2,
+  m: 1e-3, u: 1e-6, μ: 1e-6, µ: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15,
 };
 
 function namedUnit(s: string): Unit {
@@ -110,7 +112,7 @@ export function parseUnit(raw: string): Unit {
     .replace(/\s*([*/^()])\s*/g, "$1")
     .replace(/\s+/g, "*");
   if (!s) return BASE_UNITS["1"];
-  const tokens = s.match(/[A-Za-zΩμµ]+|°|[+-]?\d+|[*/^()]/g) ?? [];
+  const tokens = s.match(/[A-Za-zΩμµ]+|°|%|[+-]?\d+|[*/^()]/g) ?? [];
   if (tokens.join("") !== s) throw new Error("Unsupported unit expression");
   let at = 0;
   function factor(): Unit {
@@ -131,10 +133,17 @@ export function parseUnit(raw: string): Unit {
   }
   function expression(): Unit {
     let value = factor();
+    // In Cambridge physics notation ("J / kg K", "W / m^2 K"), every factor
+    // following "/" stays in the denominator unless grouped with parentheses.
+    let inDenominator = false;
     while (at < tokens.length && tokens[at] !== ")") {
-      let sign = 1;
-      if (tokens[at] === "/" || tokens[at] === "*") sign = tokens[at++] === "/" ? -1 : 1;
-      value = combineUnits(value, factor(), sign);
+      if (tokens[at] === "/") {
+        at++;
+        inDenominator = true;
+      } else if (tokens[at] === "*") {
+        at++;
+      }
+      value = combineUnits(value, factor(), inDenominator ? -1 : 1);
     }
     return value;
   }
@@ -146,7 +155,7 @@ export function parseUnit(raw: string): Unit {
 export const sameDimensions = (a: Unit, b: Unit) => a.dims.every((x, i) => x === b.dims[i]);
 
 export function parseQuantity(raw: string) {
-  const text = finalExpression(raw);
+  const text = finalExpression(raw).replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
   const match = text.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/);
   if (!match) throw new Error("No unambiguous numeric final answer");
   let value = Number(match[1]);
@@ -167,13 +176,13 @@ export function parseQuantity(raw: string) {
 /**
  * Accept anything that rounds to the published answer: half a unit in its
  * last written digit, in the answer's own unit ("0.87 s" → ±0.005 s,
- * "1.8 × 10^-2 J" → ±0.0005 J).
+ * "1.8 × 10^-2 J" → ±0.0005 J, "1.8e-2 J" → ±0.0005 J, ".5" → ±0.05).
  */
 export function roundingTolerance(value: string): number {
-  const text = value.trim().replace(/\s*[×x*]\s*10\s*\^\s*/, "*10^").replace(/[−–—]/g, "-");
-  const mantissa = text.match(/^-?(\d+(?:\.(\d+))?)/);
-  const exponent = Number(text.match(/\*10\^(-?\d+)/)?.[1] ?? 0);
-  const decimals = mantissa?.[2]?.length ?? 0;
+  const text = normalizeMath(value).replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
+  const match = text.match(/^[+-]?(?:(\d+)(?:\.(\d+))?|\.(\d+))(?:(?:e|\s*\*\s*10\s*\^\s*)([+-]?\d+))?/i);
+  const decimals = (match?.[2] ?? match?.[3])?.length ?? 0;
+  const exponent = Number(match?.[4] ?? 0);
   return 0.5 * 10 ** (exponent - decimals);
 }
 
@@ -188,6 +197,10 @@ export function compareNumeric(answer: string, rule: NumericRule): Comparison {
   catch { return { result: "review", reason: "The accepted answer is ambiguous; check the source mark scheme." }; }
   if (!expected.length || (rule.range && rule.range[0] > rule.range[1]))
     return { result: "review", reason: "Invalid numeric marking rule." };
+  // rule.absoluteTolerance and rule.range are expressed in expected[0]'s unit,
+  // so convert them to SI base units using expected[0].unit.scale — never
+  // scaling a mJ tolerance by J when a later alternative uses a larger unit.
+  const primaryScale = expected[0].unit.scale;
   for (const target of expected) {
     if (rule.unitRequired && !student.hasUnit) continue;
     if (student.hasUnit && !sameDimensions(student.unit, target.unit)) continue;
@@ -195,9 +208,9 @@ export function compareNumeric(answer: string, rule: NumericRule): Comparison {
     const wanted = target.value * target.unit.scale;
     const epsilon = Number.EPSILON * Math.max(Math.abs(actual), Math.abs(wanted), Number.MIN_VALUE) * 8;
     if (rule.range) {
-      if (actual + epsilon >= rule.range[0] * target.unit.scale && actual - epsilon <= rule.range[1] * target.unit.scale)
+      if (actual + epsilon >= rule.range[0] * primaryScale && actual - epsilon <= rule.range[1] * primaryScale)
         return { result: "match", reason: "Within the explicit accepted range, with compatible units." };
-    } else if (Math.abs(actual - wanted) <= Math.max(rule.absoluteTolerance * target.unit.scale, Math.abs(wanted) * rule.relativeTolerance) + epsilon) {
+    } else if (Math.abs(actual - wanted) <= Math.max(rule.absoluteTolerance * primaryScale, Math.abs(wanted) * rule.relativeTolerance) + epsilon) {
       return { result: "match", reason: "Numeric value and units match the accepted answer." };
     }
   }

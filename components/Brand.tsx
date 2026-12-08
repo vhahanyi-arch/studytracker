@@ -7,9 +7,9 @@
 export function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="17" y="3" width="12" height="8" rx="1.5" fill="#f2c230" />
-      <rect x="17" y="12" width="12" height="8" rx="1.5" fill="#e2622a" />
-      <rect x="17" y="21" width="12" height="8" rx="1.5" fill="#0d7f7d" />
+      <rect x="17" y="3" width="12" height="8" rx="1.5" fill="#e3b341" />
+      <rect x="17" y="12" width="12" height="8" rx="1.5" fill="#d4693e" />
+      <rect x="17" y="21" width="12" height="8" rx="1.5" fill="#167a78" />
       <rect className="brand-mark-board" x="2" y="2" width="22" height="28" rx="2.5" />
       <circle className="brand-mark-hole" cx="7" cy="9" r="1.6" />
       <circle className="brand-mark-hole" cx="7" cy="23" r="1.6" />

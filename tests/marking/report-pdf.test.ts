@@ -69,3 +69,35 @@ test("escapePdf escapes PDF syntax and writes other glyphs as octal bytes", () =
   assert.equal(escapePdf("3 × 2²"), "3 \\327 2\\262");
   assert.equal(escapePdf("“a”"), "\\223a\\224");
 });
+
+test("long answers and feedback paginate cleanly without writing below y = 0", async () => {
+  const longText = `${"Momentum is conserved in a closed system with no resultant external force. ".repeat(45)}FINAL_MARKER`;
+  const pdf = buildProgressReportPdf({
+    student: "Sam",
+    title: "Long Structured Paper",
+    syllabus: "9702",
+    date: "12 October 2026",
+    score: 2,
+    maximum: 4,
+    mode: "structured",
+    overallFeedback: longText,
+    questions: [
+      {
+        label: "1(a)",
+        topic: "Momentum",
+        studentAnswer: longText,
+        correctAnswer: longText,
+        correct: false,
+        score: 2,
+        maximum: 4,
+        feedback: longText,
+      },
+    ],
+  });
+  const source = pdf.toString("latin1");
+  assert.doesNotMatch(source, /\s-\d+(?:\.\d+)?\s+Td\b/, "found negative Y coordinate in PDF stream");
+  const pages = await extractPdfPages(new Uint8Array(pdf));
+  assert.ok(pages.length >= 2, `expected multi-page PDF, got ${pages.length} page(s)`);
+  const text = pages.flatMap((p) => p.words.map((w) => w.text)).join(" ");
+  assert.ok(text.includes("FINAL_MARKER"), "tail of verbose feedback should remain readable on later pages");
+});

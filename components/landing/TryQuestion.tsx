@@ -24,8 +24,8 @@ type Sample = {
   answerUnit?: string;
 };
 type Engines = {
-  maths: typeof import("@/lib/lower-secondary-question-engine");
-  physics: typeof import("@/lib/physics-question-engine");
+  maths?: typeof import("@/lib/lower-secondary-question-engine");
+  physics?: typeof import("@/lib/physics-question-engine");
 };
 
 const MATHS_UNITS = ["s8-u1", "s8-u7", "s8-u10", "s8-u12"];
@@ -35,8 +35,9 @@ const PHYSICS_UNITS = ["igcse-u2", "igcse-u3", "igcse-u6", "igcse-u7"];
 const unitTitle = (title: string) => title.replace(/^[\d.–-]+\s*/, "");
 const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)];
 
-function draw(engines: Engines, subject: Subject): Sample {
+function draw(engines: Engines, subject: Subject): Sample | null {
   if (subject === "maths") {
+    if (!engines.maths) return null;
     const id = pick(MATHS_UNITS);
     const q = pick(engines.maths.makeUnitQuestions(id, "foundational"));
     return {
@@ -49,6 +50,7 @@ function draw(engines: Engines, subject: Subject): Sample {
       format: engines.maths.answerFormatFor(q) || undefined,
     };
   }
+  if (!engines.physics) return null;
   const id = pick(PHYSICS_UNITS);
   const q = pick(engines.physics.makePhysicsQuestions("igcse", id, "foundational"));
   return {
@@ -64,7 +66,7 @@ function draw(engines: Engines, subject: Subject): Sample {
 }
 
 export function TryQuestion() {
-  const engines = useRef<Engines | null>(null);
+  const engines = useRef<Engines>({});
   const [failed, setFailed] = useState(false);
   const [subject, setSubject] = useState<Subject>("maths");
   const [sample, setSample] = useState<Sample | null>(null);
@@ -72,15 +74,20 @@ export function TryQuestion() {
   const [verdict, setVerdict] = useState<"right" | "wrong" | null>(null);
   const [hint, setHint] = useState(false);
 
+  async function ensureEngine(target: Subject) {
+    if (target === "maths" && !engines.current.maths) {
+      engines.current.maths = await import("@/lib/lower-secondary-question-engine");
+    }
+    if (target === "physics" && !engines.current.physics) {
+      engines.current.physics = await import("@/lib/physics-question-engine");
+    }
+  }
+
   useEffect(() => {
     let live = true;
-    Promise.all([
-      import("@/lib/lower-secondary-question-engine"),
-      import("@/lib/physics-question-engine"),
-    ])
-      .then(([maths, physics]) => {
+    ensureEngine("maths")
+      .then(() => {
         if (!live) return;
-        engines.current = { maths, physics };
         setSample(draw(engines.current, "maths"));
       })
       .catch(() => live && setFailed(true));
@@ -90,20 +97,26 @@ export function TryQuestion() {
   }, []);
 
   function next(nextSubject: Subject = subject) {
-    if (!engines.current) return;
     setSubject(nextSubject);
-    setSample(draw(engines.current, nextSubject));
     setAnswer("");
     setVerdict(null);
     setHint(false);
+    if ((nextSubject === "maths" && engines.current.maths) || (nextSubject === "physics" && engines.current.physics)) {
+      setSample(draw(engines.current, nextSubject));
+      return;
+    }
+    setSample(null);
+    ensureEngine(nextSubject)
+      .then(() => setSample(draw(engines.current, nextSubject)))
+      .catch(() => setFailed(true));
   }
 
   function check(event: React.FormEvent) {
     event.preventDefault();
-    if (!sample || !engines.current || !answer.trim()) return;
+    if (!sample || !answer.trim()) return;
     const right = subject === "maths"
-      ? engines.current.maths.answerMatches(answer, sample.answers)
-      : engines.current.physics.answerMatches(answer, sample.answers, sample.answerUnit);
+      ? Boolean(engines.current.maths?.answerMatches(answer, sample.answers))
+      : Boolean(engines.current.physics?.answerMatches(answer, sample.answers, sample.answerUnit));
     setVerdict(right ? "right" : "wrong");
   }
 

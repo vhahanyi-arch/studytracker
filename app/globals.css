@@ -6065,14 +6065,19 @@ a.report-download:active {
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .portal-shell > aside,
-.subject-slab,
 .signin-brand {
   --focus-ring: #fff;
+}
+.subject-slab {
+  --focus-ring: var(--on-board, #fff);
 }
 
 /* Reduced motion means gentler, not none: the press feedback is the thing
@@ -8236,7 +8241,9 @@ body { font-family: var(--font-sans), Arial, sans-serif; }
 }
 .landing-hero-copy > p { color: #c9cfd5; max-width: 38ch; }
 .landing .landing-cta {
-  background: var(--d-stage7);
+  /* Keep the warm ochre CTA bright in both light and dark modes (in dark mode
+     --d-stage7 drops to dark olive #5e4a0b, which made dark text unreadable). */
+  background: #e3b341;
   color: #16181a !important;
   border-radius: 4px;
   font-weight: 750;
@@ -8263,11 +8270,22 @@ body { font-family: var(--font-sans), Arial, sans-serif; }
   border-radius: 2px;
   border: 1px solid color-mix(in srgb, var(--l-subject) 30%, transparent);
 }
+.landing .try-feedback p.right {
+  color: var(--d-classroom-ink);
+  background: color-mix(in srgb, var(--d-classroom) 14%, var(--sheet));
+  border-color: color-mix(in srgb, var(--d-classroom) 42%, transparent);
+}
 .landing .try-feedback p.wrong {
   color: var(--errata);
   background: var(--errata-tint);
   border-color: var(--errata-line);
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .landing .try-subjects button[aria-pressed="true"],
+  :root:not([data-theme="light"]) .landing .try-primary { color: #111315; }
+}
+:root[data-theme="dark"] .landing .try-subjects button[aria-pressed="true"],
+:root[data-theme="dark"] .landing .try-primary { color: #111315; }
 
 /* The fore edge: the tabs step down the cover's right side and stand
    proud of it. */
@@ -8415,7 +8433,8 @@ body { font-family: var(--font-sans), Arial, sans-serif; }
   .landing-tabs a,
   .landing-tabs a:nth-child(n) { min-width: 104px; }
   .landing-hero h1 { font-size: 46px; }
-  .landing-subject li { grid-template-columns: minmax(0, 1fr); }
+  .landing-subject li,
+  .landing-subject li + li { grid-template-columns: minmax(0, 1fr); }
   .landing-subject li > p { padding: 14px 18px 16px; }
   .landing-divider-tab { padding: 14px 18px; }
   .landing-foot { padding-left: 16px; padding-right: 16px; }
@@ -8817,4 +8836,98 @@ html.binder-change::view-transition-new(binder) {
 }
 @keyframes binder-in {
   from { opacity: 0; transform: translateY(8px); }
+}
+
+/* ---------- Clerk sign-in & account popover in dark mode ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cl-cardBox,
+  :root:not([data-theme="light"]) .cl-userButtonPopoverCard {
+    background: var(--sheet) !important;
+    border-color: var(--line) !important;
+    color: var(--ink) !important;
+  }
+  :root:not([data-theme="light"]) .cl-card,
+  :root:not([data-theme="light"]) .cl-main,
+  :root:not([data-theme="light"]) .cl-userButtonPopoverMain {
+    background: var(--sheet) !important;
+    color: var(--ink) !important;
+  }
+  :root:not([data-theme="light"]) .cl-headerTitle,
+  :root:not([data-theme="light"]) .cl-formFieldLabel,
+  :root:not([data-theme="light"]) .cl-socialButtonsBlockButtonText,
+  :root:not([data-theme="light"]) .cl-userPreviewMainIdentifier,
+  :root:not([data-theme="light"]) .cl-userButtonPopoverActionButtonText {
+    color: var(--ink) !important;
+  }
+  :root:not([data-theme="light"]) .cl-headerSubtitle,
+  :root:not([data-theme="light"]) .cl-dividerText,
+  :root:not([data-theme="light"]) .cl-footerActionText,
+  :root:not([data-theme="light"]) .cl-userPreviewSecondaryIdentifier,
+  :root:not([data-theme="light"]) .cl-userButtonPopoverActionButtonIcon {
+    color: var(--muted) !important;
+  }
+  :root:not([data-theme="light"]) .cl-dividerLine {
+    background: var(--line) !important;
+  }
+  :root:not([data-theme="light"]) .cl-socialButtonsBlockButton,
+  :root:not([data-theme="light"]) .cl-formFieldInput {
+    background: var(--paper) !important;
+    border-color: var(--line) !important;
+    color: var(--ink) !important;
+  }
+  :root:not([data-theme="light"]) .cl-formButtonPrimary {
+    background: #e3b341 !important;
+    color: #16181a !important;
+  }
+  :root:not([data-theme="light"]) .cl-footer,
+  :root:not([data-theme="light"]) .cl-userButtonPopoverFooter {
+    background: var(--paper) !important;
+    background-image: none !important;
+    border-top: 1px solid var(--line) !important;
+  }
+}
+:root[data-theme="dark"] .cl-cardBox,
+:root[data-theme="dark"] .cl-userButtonPopoverCard {
+  background: var(--sheet) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+:root[data-theme="dark"] .cl-card,
+:root[data-theme="dark"] .cl-main,
+:root[data-theme="dark"] .cl-userButtonPopoverMain {
+  background: var(--sheet) !important;
+  color: var(--ink) !important;
+}
+:root[data-theme="dark"] .cl-headerTitle,
+:root[data-theme="dark"] .cl-formFieldLabel,
+:root[data-theme="dark"] .cl-socialButtonsBlockButtonText,
+:root[data-theme="dark"] .cl-userPreviewMainIdentifier,
+:root[data-theme="dark"] .cl-userButtonPopoverActionButtonText {
+  color: var(--ink) !important;
+}
+:root[data-theme="dark"] .cl-headerSubtitle,
+:root[data-theme="dark"] .cl-dividerText,
+:root[data-theme="dark"] .cl-footerActionText,
+:root[data-theme="dark"] .cl-userPreviewSecondaryIdentifier,
+:root[data-theme="dark"] .cl-userButtonPopoverActionButtonIcon {
+  color: var(--muted) !important;
+}
+:root[data-theme="dark"] .cl-dividerLine {
+  background: var(--line) !important;
+}
+:root[data-theme="dark"] .cl-socialButtonsBlockButton,
+:root[data-theme="dark"] .cl-formFieldInput {
+  background: var(--paper) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+:root[data-theme="dark"] .cl-formButtonPrimary {
+  background: #e3b341 !important;
+  color: #16181a !important;
+}
+:root[data-theme="dark"] .cl-footer,
+:root[data-theme="dark"] .cl-userButtonPopoverFooter {
+  background: var(--paper) !important;
+  background-image: none !important;
+  border-top: 1px solid var(--line) !important;
 }

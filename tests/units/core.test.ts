@@ -12,3 +12,22 @@ test('squared prefix scaling',()=>assert.equal(parseUnit('cm²').scale,.0001));
 test('case sensitive prefixes',()=>assert.notEqual(parseUnit('mN').scale,parseUnit('MN').scale));
 test('incompatible dimension',()=>assert.ok(!sameDimensions(parseUnit('N'),parseUnit('J'))));
 for(const bad of ['banana','m//s','m/(s','m^','m^1.5','°C'])test('unsupported unit '+bad,()=>assert.throws(()=>parseUnit(bad)));
+test('compound denominators keep every following unit in the denominator',()=>{
+ assert.ok(sameDimensions(parseUnit('J / kg K'),parseUnit('J kg^-1 K^-1')));
+ assert.equal(parseUnit('J / kg K').scale,parseUnit('J kg^-1 K^-1').scale);
+});
+test('cross-unit alternatives do not blow up absolute tolerance',()=>{
+ const rule={accepted:['18 mJ','0.018 J'],unitRequired:true,relativeTolerance:0,absoluteTolerance:0.5,range:null};
+ assert.notEqual(compareNumeric('0.4 J',rule).result,'match');
+ assert.equal(compareNumeric('0.0184 J',rule).result,'match');
+});
+test('Bq vs Hz, angles vs dimensionless, %, T/f prefixes and thousands commas',()=>{
+ assert.ok(!sameDimensions(parseUnit('Hz'),parseUnit('Bq')));
+ assert.ok(!sameDimensions(parseUnit('°'),parseUnit('1')));
+ assert.ok(!sameDimensions(parseUnit('rad'),parseUnit('1')));
+ assert.ok(!sameDimensions(parseUnit('%'),parseUnit('1')));
+ assert.equal(compareNumeric('75%',{accepted:['75%'],unitRequired:true,relativeTolerance:0,absoluteTolerance:0,range:null}).result,'match');
+ assert.equal(parseUnit('THz').scale,1e12);
+ assert.equal(parseUnit('fm').scale,1e-15);
+ assert.equal(compareNumeric('1,200 m',{accepted:['1200 m'],unitRequired:true,relativeTolerance:0,absoluteTolerance:0,range:null}).result,'match');
+});

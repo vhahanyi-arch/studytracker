@@ -25,32 +25,75 @@ const tidy = (value:unknown) => String(value??"").trim().toLowerCase().replace(/
 // the whole-number part off with "+" first keeps them apart.
 const mixed = (value:unknown) => String(value??"").replace(/(\d+)\s+(\d+\/\d+)/g,"$1+$2");
 
+const SUP: Record<string, string> = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁻": "-", "⁺": "+" };
+const normalizeStdForm = (value: string) =>
+  value
+    .replace(/[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (run) => "^" + [...run].map((c) => SUP[c]).join(""))
+    .replace(/([0-9])x10\^/gi, "$1*10^")
+    .replace(/10\^\(([+-]?\d+)\)/g, "10^$1");
+
 // The answer box tells students they may include the unit shown in the
-// question, but "37.7cm", "R45" and "25%" never compared equal to a numeric
-// answer. A number with a known unit or currency sign is read as the number.
-// Only these units are removed, so "2x" is still not taken for 2.
-const UNIT=/^(?:r|\$|£)?(-?\d+(?:\.\d+)?)(?:mm|cm|km|m|mg|kg|g|ml|l|litres?|s|seconds?|mins?|minutes?|h|hours?|km\/h|m\/s|mph|miles?|(?:mm|cm|km|m)(?:²|³|\^2|\^3)|degrees?|%|rand)?$/;
-const withoutUnit=(tidied:string)=>tidied.match(UNIT)?.[1]??tidied;
+// question, but "37.7cm", "R45", "-R20" and "25%" never compared equal to a
+// numeric answer. A number with a known unit or currency sign is read as the
+// number. Only these units are removed, so "2x" is still not taken for 2.
+const UNIT = /^(-?)(?:r|\$|£)?(-?\d+(?:\.\d+)?)(?:mm|cm|km|m|mg|kg|g|ml|l|litres?|s|seconds?|mins?|minutes?|h|hours?|km\/h|m\/s|mph|miles?|(?:mm|cm|km|m)(?:²|³|\^2|\^3)|degrees?|%|rand)?$/;
+const withoutUnit = (tidied: string) => {
+  const match = tidied.match(UNIT);
+  if (!match) return tidied;
+  // Support both "-R20" (sign before currency) and "R-20" (sign after currency).
+  if (match[1] && match[2].startsWith("-")) return tidied;
+  return `${match[1]}${match[2]}`;
+};
 
 export function answerMatches(input:unknown,accepted:string[]) {
   const actual=tidy(mixed(input));
   if(!actual)return false;
+  const rawInput = String(input ?? "").replace(/[−–—]/g, "-");
+  // Standard-form questions expect explicit 10^n or e-notation, never the
+  // unformatted ordinary number copied from the prompt ("320000").
+  const expectsStandardForm = accepted.some((e) => /[×*x]\s*10(?:\^|[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹])/i.test(String(e)));
+  if (expectsStandardForm) {
+    const stdActual = normalizeStdForm(actual);
+    return accepted.some((expected) => normalizeStdForm(tidy(expected)) === stdActual);
+  }
   return accepted.some(expected=>{
     const clean=tidy(mixed(expected));
     if(actual===clean)return true;
     // Ordered lists and coordinates may be written with commas, semicolons,
-    // spaces or inequality symbols. Compare their numeric entries in order.
+    // spaces or inequality symbols. Compare their numeric entries in order,
+    // preserving variable assignments ("x = 3, y = -2" != "y = 3, x = -2") and
+    // inequality directions ("-7 > -2" != "-7 < -2").
     if (/[,<;]/.test(String(expected))) {
+      const expectedText = String(expected).replace(/[−–—]/g, "-");
+      const hasVarAssign = /[a-z]\s*=/i.test(expectedText);
+      const inputHasVarAssign = /[a-z]\s*=/i.test(rawInput);
+      if (hasVarAssign && inputHasVarAssign) return false;
       const sequence = (value: unknown) => String(value ?? "")
         .replace(/[−–—]/g, "-")
         .match(/-?\d+(?:\.\d+)?/g)?.map(Number) || [];
       const actualSequence = sequence(input);
       const expectedSequence = sequence(expected);
       if (actualSequence.length >= 2 && actualSequence.length === expectedSequence.length &&
-          actualSequence.every((value,index)=>Math.abs(value-expectedSequence[index])<0.0001)) return true;
+          actualSequence.every((value,index)=>Math.abs(value-expectedSequence[index])<0.0001)) {
+        const inputSigns = rawInput.match(/[<>]=?/g) ?? [];
+        if (inputSigns.length) {
+          const ascending = expectedSequence.every((v, i) => i === 0 || expectedSequence[i - 1] <= v);
+          const descending = expectedSequence.every((v, i) => i === 0 || expectedSequence[i - 1] >= v);
+          const allLess = inputSigns.every((s) => s.startsWith("<"));
+          const allGreater = inputSigns.every((s) => s.startsWith(">"));
+          if (ascending && !descending && !allLess) return false;
+          if (descending && !ascending && !allGreater) return false;
+        }
+        return true;
+      }
     }
     const a=Number(withoutUnit(actual)),b=Number(clean);
-    return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=Math.max(1e-9,Math.abs(b)*0.001);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+    // Exact integers (e.g. rounding to 3 s.f. "1850000" or nearest 10 "5430")
+    // must match exactly so unrounded inputs like "1849000" or "5432" do not
+    // slip through 0.1% relative tolerance.
+    const tol = Number.isInteger(b) ? 1e-9 : Math.max(1e-9, Math.abs(b) * 0.001);
+    return Math.abs(a - b) <= tol;
   });
 }
 

@@ -41,3 +41,16 @@ test('small answers are compared relative to their size',()=>{
  assert.ok(!answerMatches('0.0000032',['0.000032']));assert.ok(answerMatches('0.000032',['0.000032']));
  assert.ok(answerMatches('0.3333',['0.3333333333']));assert.ok(answerMatches('0',['0']));assert.ok(!answerMatches('0.001',['0']));
 });
+
+test('negative currency, standard form, integer rounding, swapped assignments and reversed inequalities',()=>{
+ assert.ok(answerMatches('-R20',['-20']));
+ assert.ok(answerMatches('−R20',['-20']));
+ assert.ok(!answerMatches('320000',['3.2 × 10^5']),'ordinary number must not pass a standard-form question');
+ assert.ok(answerMatches('3.2 x 10^(-5)',['3.2 × 10^-5']));
+ assert.ok(answerMatches('3.2 × 10⁵',['3.2 × 10^5']));
+ assert.ok(!answerMatches('5432',['5430']),'unrounded integer must not pass rounding');
+ assert.ok(!answerMatches('1849000',['1850000']));
+ assert.ok(answerMatches('5430',['5430']));
+ assert.ok(!answerMatches('y = 3, x = -2',['x = 3, y = -2']));
+ assert.ok(!answerMatches('-7 > -2 > 0 > 3',['-7,-2,0,3']));
+});

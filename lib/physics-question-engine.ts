@@ -142,9 +142,39 @@ function readUnit(text:string) {
   return readings;
 }
 
-/** "7 m/s²" → 7 and "m/s²"; "R60" → 60 and "R". */
+const PHYS_SUP: Record<string, string> = {
+  "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+  "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+  "⁻": "-", "⁺": "+",
+};
+
+/** Parses "3 × 10^8", "3 × 10⁸", "3e8", "1/2" (with optional trailing unit). */
+function parseNumericPrefix(raw: string): { value: number; unit: string } | null {
+  const s = raw
+    .trim()
+    .replace(/[−–—]/g, "-")
+    .replace(/10\s*([⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, (_, sup: string) => `10^${[...sup].map((c) => PHYS_SUP[c]).join("")}`);
+  const sci = /^([+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+))\s*[×x*]\s*10\s*\^\s*\(?([+-]?\d+)\)?(?:\s*(\S.*))?$/i.exec(s);
+  if (sci) {
+    const value = Number(`${sci[1].replace(/,/g, "")}e${sci[2]}`);
+    return Number.isFinite(value) ? { value, unit: (sci[3] ?? "").trim() } : null;
+  }
+  const frac = /^([+-]?\d+(?:\.\d+)?)\s*\/\s*([+-]?\d+(?:\.\d+)?)(?:\s+([A-Za-zΩμµ°%].*))?$/.exec(s);
+  if (frac) {
+    const den = Number(frac[2]);
+    if (den !== 0) {
+      const value = Number(frac[1]) / den;
+      return Number.isFinite(value) ? { value, unit: (frac[3] ?? "").trim() } : null;
+    }
+  }
+  return null;
+}
+
+/** "7 m/s²" → 7 and "m/s²"; "R60" → 60 and "R"; "3 × 10^8 m/s" → 3e8 and "m/s". */
 function numberWithUnit(input:unknown): { value:number; unit:string } | null {
   const raw = String(input??"").trim().replace(/[−–—]/g,"-");
+  const sciOrFrac = parseNumericPrefix(raw);
+  if (sciOrFrac && sciOrFrac.unit) return sciOrFrac;
   const money = /^R\s*([+-]?\d[\d,]*(?:\.\d+)?)$/.exec(raw);
   if (money) return { value:Number(money[1].replace(/,/g,"")), unit:"R" };
   const parts = /^([+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(\S.*)$/i.exec(raw);
@@ -167,6 +197,7 @@ function unitAccepted(typed:string, expected:string|undefined) {
 export function answerMatches(input:unknown,accepted:string[],unit?:string) {
   const actual=tidy(input);
   if(!actual)return false;
+  const parsedSciOrFrac = parseNumericPrefix(String(input ?? ""));
   return accepted.some(expected=>{
     const clean=tidy(expected);
     // Check numeric lists BEFORE tidy removes commas: "1, 2" must not match "12".
@@ -191,6 +222,7 @@ export function answerMatches(input:unknown,accepted:string[],unit?:string) {
     // An absolute floor of 0.0001 incorrectly accepts zero for a strain of 0.0001.
     const close=(a:number)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=Math.abs(b)*(0.001+Number.EPSILON);
     if(!degrees&&close(Number(actual)))return true;
+    if(!degrees&&parsedSciOrFrac&&!parsedSciOrFrac.unit&&close(parsedSciOrFrac.value))return true;
     // A unit may follow the number, but it must be the question's unit.
     const typed=numberWithUnit(input);
     return !!typed&&close(typed.value)&&unitAccepted(typed.unit,unit);
@@ -254,7 +286,7 @@ const structuredIgcseMeasurement = (difficulty:"foundational"|"application"|"rea
     return validateUnitSet([
       sq("igcse-u1-f1","Identify a measuring instrument (multiple choice)",difficulty,`Which instrument would you use to measure the volume of a liquid? (a) ${wrongOpt1} (b) measuring cylinder (c) thermometer (d) ammeter`,["b",...VOLUME_INSTRUMENT.answers],"A measuring cylinder has a graduated scale for reading liquid volume.","The correct answer is (b) measuring cylinder."),
       sq("igcse-u1-f2","Evaluate a statement about scalars (true/false)",difficulty,"True or false: a scalar quantity has both magnitude and direction.","false","A scalar has magnitude only; a vector has both magnitude and direction.","False — that describes a vector, not a scalar."),
-      sq("igcse-u1-f3","Name a measuring instrument (short answer)",difficulty,"Name one instrument that could be used to measure the length of a table.",lengthInstrument3.answers,"Think of a common tool for measuring length.",`A ${lengthInstrument3.name} would be suitable.`),
+      sq("igcse-u1-f3","Name a measuring instrument (short answer)",difficulty,"Name one instrument that could be used to measure the length of a table.",LENGTH_INSTRUMENTS.flatMap((item) => item.answers),"Think of a common tool for measuring length.",`A ${lengthInstrument3.name} (or other length-measuring instrument such as a metre rule or measuring tape) would be suitable.`),
       sq("igcse-u1-f4","Identify a vector quantity (multiple choice)",difficulty,`Which of these is a vector quantity? (a) ${scalarPick4a} (b) ${scalarPick4b} (c) ${vectorPick4} (d) volume`,["c",vectorPick4],"A vector has both magnitude and direction.",`The correct answer is (c) ${vectorPick4}.`),
       sq("igcse-u1-f5","Convert centimetres to metres",difficulty,`Convert ${cm5} cm to metres.`,String(m5),"Divide by 100 to convert cm to m.",`${cm5}÷100=${m5} m.`),
       sq("igcse-u1-f6","Evaluate a statement about resultant forces (true/false)",difficulty,"True or false: two forces acting at right angles to each other can be combined into a single resultant force.","true","Perpendicular vectors can be combined using Pythagoras' theorem.","True — this gives a single resultant force."),
@@ -309,7 +341,7 @@ const structuredMagnetism = (difficulty:"foundational"|"application"|"reasoning"
       sq("igcse-u14-f3","Name a temporary magnetic material (short answer)",difficulty,"What name is given to a magnetic material that loses its magnetism easily once removed from a magnetic field (used in electromagnets)?",["softiron","soft iron","temporary magnet"],"This material is used in electromagnets because it doesn't stay magnetised.","Soft iron loses its magnetism easily."),
       sq("igcse-u14-f4","Define magnetic field direction (multiple choice)",difficulty,"The direction of a magnetic field at a point is defined as the direction of the force on: (a) a north pole placed at that point (b) a south pole placed at that point (c) an electric current (d) the nearest magnet",["a","northpole","north pole"],"Field direction is defined using the force on a north pole.","The correct answer is (a) a north pole."),
       sq("igcse-u14-f5","Recall a method for showing field patterns (true/false)",difficulty,"True or false: iron filings can be used to show the pattern of a magnetic field.","true","Iron filings align along field lines when sprinkled near a magnet.","True — this is a standard method."),
-      sq("igcse-u14-f6","Name a use of an electromagnet (short answer)",difficulty,"Name one device that makes use of an electromagnet.",usePick,"Electromagnets are used in devices that need a switchable magnetic force.",`A ${usePick[0]} uses an electromagnet.`),
+      sq("igcse-u14-f6","Name a use of an electromagnet (short answer)",difficulty,"Name one device that makes use of an electromagnet.",["relay","electric bell","bell","loudspeaker","speaker","electric motor","motor","scrapyard crane","crane","circuit breaker"],"Electromagnets are used in devices that need a switchable magnetic force.",`A ${usePick[0]} uses an electromagnet (other examples include relays, electric bells, loudspeakers and electric motors).`),
     ], difficulty);
   }
   if (difficulty === "application") {
@@ -1302,7 +1334,7 @@ const structuredRadioactivity = (difficulty:"foundational"|"application"|"reason
     const isChangeElement5=r(0,1)===1;
     const isTimeTaken6=r(0,1)===1;
     return validateUnitSet([
-      sq("igcse-u20-f1","Name a source of background radiation",difficulty,"Name one source that contributes to background radiation.",[bgSourcePick],"Recall the recognised sources of background radiation.",`${bgSourcePick} is a source of background radiation.`),
+      sq("igcse-u20-f1","Name a source of background radiation",difficulty,"Name one source that contributes to background radiation.",[...BG_SOURCES,"radon gas","radon","rocks","buildings","food","cosmic radiation","medical","medical x-rays"],"Recall the recognised sources of background radiation.",`${bgSourcePick} is a source of background radiation (other sources include radon gas, rocks and buildings, food and drink, and cosmic rays).`),
       sq("igcse-u20-f2","Identify a radiation type from its penetration",difficulty,`Which type of radiation is ${penetrationPick.desc}?`,penetrationPick.answer,"Match the penetration description to alpha, beta, or gamma.",`This describes ${penetrationPick.type} radiation.`),
       sq("igcse-u20-f3","Recall the nature of radioactive decay (true/false)",difficulty,`True or false: radioactive decay is ${isRandom3?"spontaneous and random":"predictable and controllable"} in direction and timing.`,isRandom3?"true":"false","Radioactive decay is spontaneous and random.",`${isRandom3?"True":"False"}.`),
       sq("igcse-u20-f4","Calculate count rate after one half-life",difficulty,`A sample has an initial count rate of ${initialCount4} counts/s. After one half-life, find the count rate.`,String(remaining4),"Halve the count rate for each half-life that passes.",`${initialCount4}÷2=${remaining4} counts/s.`),
